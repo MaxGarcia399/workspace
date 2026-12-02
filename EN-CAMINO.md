@@ -1,16 +1,17 @@
-# v1.0
+# v0.12
 etapa: desarrollo
 autor: Equipo de Workspace
-actualizado: 2026-11-23
+actualizado: 2026-12-02
 
-Workspace 1.0 trae al **Compañero**: tu agente vive en una esquina de tu pantalla. Platica contigo, abre lo que necesitas y, antes de algo delicado, te pide permiso con una ficha. Lo que ya funciona se queda: tus agentes, sus cerebros, los 9 motores, la terminal y la página.
+Ya salió la v0.11.0: tu Compañero trabaja por ti en la Mac y en Windows. Lo que sigue es que en Windows haga todo lo que ya hace en la Mac, y que hablarle sea igual de fácil en los dos.
 
 ## Lo que viene
-- [x] **Workspace Compañero en Mac** — Una burbuja junto a tu agente, un chat grande, dictado por voz sin internet, abrir apps y archivos, y borradores de correo que nunca se mandan solos.
-- [x] **Fichas junto al Compañero** — Lo que pide permiso aparece a su lado, con colores según lo delicado, y te espera aunque te vayas.
-- [ ] **Su propio cursor** — Aprieta botones y baja páginas sin mover tu mouse, en dos modos: «Callado» (lo hace por dentro) y «Míralo» (ves su cursor ir al botón).
-- [ ] **Compañero en Windows** — La misma burbuja, sin instalar nada.
+- [ ] **Voz en Windows** — Mantienes una tecla, hablas y sueltas, sin que tu voz salga de tu compu.
+- [ ] **Abrir y redactar en Windows** — Que tu agente te abra documentos y te deje correos redactados, como en la Mac.
+- [ ] **Ventanas más pulidas en Windows** — Sombras y esquinas suaves en el Compañero y en la pizarra.
+- [ ] **Que te muestre en tu pantalla** — Señalarte dónde está algo sin pedirte permisos de más. Se sigue puliendo aparte y sale cuando sea igual de fácil que lo demás.
 
 ## Bitácora
+- 2026-12-02 — Salió la v0.11.0: el hub abre a cada agente en su programa oficial, y el Compañero llega a Windows con fichas, ventana grande, encargos y pizarra. Antes de publicarla pasó por Greptile y por un revisor aparte, y la probamos en Mac y en Windows.
 - 2026-11-23 — Salió la v0.10.0: el nuevo «Agregar agente», archivar agentes, pestañas en la página y Conexiones que dicen la verdad. Antes de publicarla probamos el primer mensaje con los motores reales, en Mac y en Windows.
 - 2026-11-23 — Empezamos la 1.0, con el Compañero al centro.

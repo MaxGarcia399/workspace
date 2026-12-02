@@ -1,16 +1,17 @@
-# v1.0
+# v0.12
 stage: development
 author: The Workspace team
-updated: 2026-11-23
+updated: 2026-12-02
 
-Workspace 1.0 brings the **Companion**: your agent lives in a corner of your screen. It chats with you, opens what you need and, before anything sensitive, asks your permission with a card. What already works stays: your agents, their brains, the 9 engines, the terminal and the page.
+v0.11.0 is out: your Companion works for you on Mac and on Windows. What comes next is for Windows to do everything it already does on Mac, and for talking to it to be just as easy on both.
 
 ## What's coming
-- [x] **Workspace Companion on Mac** — A bubble next to your agent, a big chat, offline voice dictation, opening apps and files, and email drafts that never send themselves.
-- [x] **Cards next to the Companion** — Whatever needs your permission shows up beside it, colored by how sensitive it is, and waits for you even if you step away.
-- [ ] **Its own cursor** — It presses buttons and scrolls pages without moving your mouse, in two modes: «Quiet» (does it behind the scenes) and «Watch» (you see its cursor go to the button).
-- [ ] **Companion on Windows** — The same bubble, nothing to install.
+- [ ] **Voice on Windows** — Hold a key, talk and let go, without your voice ever leaving your computer.
+- [ ] **Opening and drafting on Windows** — Your agent opens documents and leaves you drafted emails, like on Mac.
+- [ ] **More polished windows on Windows** — Soft shadows and corners on the Companion and the whiteboard.
+- [ ] **Showing you on your screen** — Pointing out where something is without asking for extra permissions. It keeps being polished separately and ships when it is as easy as everything else.
 
 ## Log
+- 2026-12-02 — v0.11.0 is out: the hub opens each agent in its official program, and the Companion arrives on Windows with cards, a big window, tasks and the whiteboard. Before publishing it went through Greptile and a separate reviewer, and we tested it on Mac and on Windows.
 - 2026-11-23 — v0.10.0 is out: the new «Add agent», archiving agents, tabs in the page and Connections that tell the truth. Before shipping it we tested the first message with the real engines, on Mac and Windows.
 - 2026-11-23 — We started 1.0, with the Companion at its center.
