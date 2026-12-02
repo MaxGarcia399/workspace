@@ -31,17 +31,59 @@ import time
 
 import paths as _paths
 
+#: La conversación directa del CLI (el hub: escribes y das Enter, por ACP). El nombre se queda por ahora (plan v3).
 NAV = "navegador"
-#: modo escritorio (D1-a, idea del dueño): el monito de escritorio tiene SU conversación con cada agente, aparte de la de
-#: la página y del hub (pestaña `escritorio`, su historial y su sesión del motor), con su guía y sus manos desde el primer
-#: mensaje. La memoria se comparte por el cerebro, no por el historial; «Seguir en la página» lleva el hilo.
+#: modo escritorio (D1-a, idea del dueño): el monito de escritorio tiene SU conversación con cada agente, aparte de la del
+#: CLI (pestaña `escritorio`, su historial y su sesión del motor), con su guía y sus manos desde el primer mensaje. La
+#: memoria se comparte por el cerebro, no por el historial. Plan v3: el Compañero es un sistema de conversaciones aparte;
+#: nada suyo entra a la del CLI.
 ESC = "escritorio"
-CANALES = (NAV, ESC)
-#: El entorno de cada canal (WORKSPACE_VIA): la página y el hub, «pagina»; el monito, «escritorio». En el registro de la
-#: pestaña las dos corridas van «via: pagina» (no son su terminal: registro.eco_de_la_pagina, _de_su_terminal).
-VIA_DE = {NAV: "pagina", ESC: "escritorio"}
-#: Dónde guarda cada canal, en las preferencias del agente, el número de la conversación de cada conector.
-_SESIONES = {NAV: "sesiones", ESC: "sesiones_escritorio"}
+#: C0 (plan v2 · F1) · la conversación de TRABAJO del Compañero: sus encargos corren aquí, aparte de su plática (ESC) y de
+#: la del CLI (NAV). Pestaña oculta como la del escritorio, con su historial, su sesión del motor y su wid; sin manos y
+#: sin la regla estricta del monito (el turno de un encargo va acotado a SU nivel: _acotar_encargo).
+ESC_TRABAJO = "escritorio-trabajo"
+
+
+class CanalDesconocido(ValueError):
+    """Un canal que no está en el registro (C0): es un error, nunca la conversación del CLI (F1)."""
+
+
+#: C0 · el registro de canales: cada conversación fija de un agente y lo que la distingue.
+#:   via        WORKSPACE_VIA de sus corridas: «pagina» (una conversación de chat de trabajo, no su terminal; en el
+#:              registro de la pestaña van «via: pagina»: registro.eco_de_la_pagina, _de_su_terminal) o «escritorio»
+#:   manos      lleva las manos del escritorio (escritorio/manos_mcp.py) si su motor las acepta (manos_para)
+#:   estricto   la regla del monito: pregunta todo lo que no es libre (estricto_claude, hilo_codex_escritorio, Kiro…)
+#:   burbuja    su foto trae lo de la burbuja (la frase del permiso, la licencia del turno, las fichas para después)
+#:   oculta     no sale en ninguna tira de pestañas; no tiene panel propio en herdr (solo cuenta su número)
+#:   companero  es del Compañero: su motor y su modelo son los del Compañero (los comparten sus dos canales)
+#:   sesiones   la llave, en las preferencias del agente, del número de la conversación de cada conector
+#:   motor      la llave del motor elegido; `modelo`: la del modelo elegido por motor; `tramos`: el canal de cuyo
+#:              historial sale su motor si no eligió (C2: el del Compañero, de SU plática; nunca del historial del CLI)
+#:   skills     los ganchos de skills (F3): «todas» (contestar, pausar, cerrar, la de su motor) o «respuestas» (solo
+#:              lo que contestaste: lo que pedía ya no te espera)
+#:   principal  la conversación cuyo turno frena un cambio de su motor o de su modelo (409 «trabajando», por canal): la
+#:              suya; la de trabajo del Compañero, su plática (su trabajo toma el nuevo al quedar libre)
+#:   solo_encargos  solo hace encargos: TODO turno suyo va acotado al nivel de un encargo (lo que le contestas a uno, su
+#:              «rq-…», con el del encargo DUEÑO de la pregunta; sin saber de cuál es, no sale). Nunca con el nivel de
+#:              la página. Cada encargo abierto ahí tiene su pregunta: la instrucción de otro no la contesta
+CANAL = {
+    NAV: {"via": "pagina", "manos": False, "estricto": False, "burbuja": False, "oculta": False, "companero": False,
+          "sesiones": "sesiones", "motor": "motor", "modelo": "modelo", "tramos": NAV, "skills": "todas",
+          "principal": NAV, "solo_encargos": False},
+    ESC: {"via": "escritorio", "manos": True, "estricto": True, "burbuja": True, "oculta": True, "companero": True,
+          "sesiones": "sesiones_escritorio", "motor": "motor_escritorio", "modelo": "modelo_escritorio",
+          "tramos": ESC, "skills": "respuestas", "principal": ESC, "solo_encargos": False},
+    ESC_TRABAJO: {"via": "pagina", "manos": False, "estricto": False, "burbuja": False, "oculta": True,
+                  "companero": True, "sesiones": "sesiones_escritorio_trabajo", "motor": "motor_escritorio",
+                  "modelo": "modelo_escritorio", "tramos": ESC, "skills": "respuestas", "principal": ESC,
+                  "solo_encargos": True},
+}
+CANALES = tuple(CANAL)
+#: Los canales del Compañero (su plática y su conversación de trabajo).
+COMPANERO = tuple(c for c, d in CANAL.items() if d["companero"])
+#: El entorno de cada canal (WORKSPACE_VIA) y dónde guarda el número de cada conector (del registro).
+VIA_DE = {c: d["via"] for c, d in CANAL.items()}
+_SESIONES = {c: d["sesiones"] for c, d in CANAL.items()}
 #: Cuánto se ve «terminó» antes de volver a «libre» (la página festeja 6 s).
 TERMINO_S = 8
 #: Skills v11: cuántas de sus últimas herramientas lleva la foto (`hizo`, para «Lo que va haciendo»).
@@ -71,6 +113,28 @@ RETOMA = ("claude-code", "codex")
 SOLTAR_TAB_S = 20.0
 #: H4-a · el nombre de la pestaña de siempre en la tira.
 NOMBRE_NAV = "Conversación"
+#: 30-nov · el chat del hub (la conversación NAV: el hub le escribe por la capa de control) queda en pausa: cada agente
+#: se abre con su CLI oficial por sesiones (S-1). Su código se queda, para retomarlo: solo una copia de desarrollo lo
+#: prende, con WORKSPACE_HUB_CHAT=1 en este servidor o desde que un hub de desarrollo lo pidió (su cabecera:
+#: hub_directo.CABECERA_CHAT). Con él en pausa, localhost_web contesta 409 a sus escrituras y su foto no abre conectores
+#: (_foto_de). Las conversaciones del Compañero (ESC, ESC_TRABAJO) no cambian.
+_CHAT_PEDIDO = [False]
+
+
+def chat_del_hub(pedido=False):
+    """¿El chat del hub (canal NAV) está prendido? Solo en una copia de desarrollo (puertas.dev): con
+    WORKSPACE_HUB_CHAT=1 en este servidor, o desde que un hub de desarrollo lo pidió (`pedido`). En un cliente, nunca."""
+    try:
+        import puertas
+    except ImportError:
+        return False
+    if not puertas.dev():
+        return False
+    if pedido:
+        _CHAT_PEDIDO[0] = True
+    return _CHAT_PEDIDO[0] or puertas.variable("WORKSPACE_HUB_CHAT")
+
+
 #: La fábrica de conectores (las pruebas ponen la de los motores falsos de B).
 FABRICA = None
 #: Solo leer (el render en CDP del worktree): nada se escribe en el cerebro ni en el registro.
@@ -96,8 +160,40 @@ def _control():
 
 
 def _canal(canal):
-    """El canal de una conversación: el del escritorio o, si no, el de la página (lo de siempre)."""
-    return canal if canal in CANALES else NAV
+    """El canal de una conversación (C0): uno del registro; sin canal, el del CLI (la llamada de siempre). Uno que no
+    está en el registro es un error (CanalDesconocido), nunca el del CLI (F1)."""
+    if not canal:
+        return NAV
+    if isinstance(canal, str) and canal in CANAL:
+        return canal
+    raise CanalDesconocido(str(canal)[:60])
+
+
+def canal_de_tab(tab):
+    """El canal de una pestaña: la fija de cada canal es su canal; otra (H4-a: una de las sesiones del CLI, por su
+    slug) es del CLI."""
+    if not tab or tab in CANAL:
+        return tab or NAV
+    return NAV
+
+
+def de_canal(canal, prop):
+    """Una propiedad del registro de canales (C0) para `canal` (CanalDesconocido si no está)."""
+    return CANAL[_canal(canal)][prop]
+
+
+def estricto_de(canal, motor=""):
+    """¿Esta conversación va con la regla que pregunta todo lo que no es libre? La del monito, siempre (su registro). 1-dic
+    (frente del ayudante): la de TRABAJO del Compañero también, con un motor que Workspace acota contestando lo que
+    pregunta (encargos.por_permisos): así su motor le pregunta antes de escribir o de correr y el portero del encargo
+    contesta por el socio con el nivel del encargo (control/base.para_el_encargo). Claude Code no: su turno de encargo
+    ya va acotado por su corrida (regimen_claude)."""
+    if de_canal(canal, "estricto"):
+        return True
+    try:
+        return _canal(canal) == ESC_TRABAJO and bool(motor) and _E().por_permisos(motor)
+    except Exception:
+        return False
 
 
 def _PP():
@@ -111,9 +207,11 @@ def _tab(tab):
 
 
 def _t(tab=NAV, canal=NAV):
-    """UNA sola llave para toda conversación: su pestaña. La del Compañero de escritorio es la pestaña «escritorio»
-    (lo que el modo escritorio llama `canal`); la de siempre, «navegador»; las demás (H4-a), el slug de su sesión."""
-    return ESC if _canal(canal) == ESC else _tab(tab)
+    """UNA sola llave para toda conversación: su pestaña. La de cada canal fijo es la pestaña con su nombre (la del
+    Compañero, «escritorio»; la de su trabajo, «escritorio-trabajo»: lo que el modo escritorio llama `canal`); la de
+    siempre, «navegador»; las demás (H4-a), el slug de su sesión."""
+    c = _canal(canal)
+    return c if c != NAV else _tab(tab)
 
 
 def _clave(agente, tab=NAV, canal=NAV):
@@ -216,7 +314,7 @@ def _indice_openclaw(brain, wid, clave, canal=NAV):
         pass
 
 
-def nucleo_servidor(motor, brain, env):
+def nucleo_servidor(motor, brain, env, estricto=False):
     """arq-default: lo del núcleo en el entorno del servidor que la página le prende a un motor (OpenCode): su config
     de la corrida (OPENCODE_CONFIG_CONTENT con el servidor MCP `workspace` y su permiso, lo mismo que su terminal)
     JUNTA con la que ya trae ese entorno («preguntar»). La auditoría real del 18-nov vio que el servidor de la página
@@ -230,11 +328,13 @@ def nucleo_servidor(motor, brain, env):
         valores = {"paquete": pkg[ficha["paquete"]["formato"]], "cerebro": str(brain), "python": S.python()}
         nuevo = {}
         _argv, nuevo, _info = nucleo.aplicar(motor, brain, [motor], nuevo, valores, ficha=ficha)
-        if motor == "opencode" and env.get("WORKSPACE_VIA") == VIA_DE[ESC]:
+        del_monito = env.get("WORKSPACE_VIA") == VIA_DE[ESC]
+        if motor == "opencode" and (del_monito or estricto):
             # modo escritorio: su servidor (el de la pestaña del escritorio) pregunta todo lo que no es libre; las manos,
-            # si van, aprobadas por nombre
+            # si van, aprobadas por nombre. 1-dic: también el de la conversación de trabajo del Compañero (estricto_de),
+            # sin manos: el portero del encargo contesta lo que pregunte
             cfg = permisos._junta(json.loads(nuevo.get("OPENCODE_CONFIG_CONTENT") or "{}"), estricto_opencode())
-            if manos_para(motor):
+            if del_monito and manos_para(motor):
                 cfg = permisos._junta(cfg, manos_opencode())
             nuevo["OPENCODE_CONFIG_CONTENT"] = json.dumps(cfg, ensure_ascii=False, separators=(",", ":"))
         out = {}
@@ -257,11 +357,12 @@ def _entorno_servidor(motor, extra, pestana):
     de sesión, opencode.entorno_servidor): sin ella corría todo sin pedir permiso. Las tarjetas de permiso de la
     página contestan."""
     base = dict(os.environ, **SIN_ACTUALIZAR)
-    base["WORKSPACE_VIA"] = VIA_DE[_canal((pestana or {}).get("ws"))]
+    base["WORKSPACE_VIA"] = VIA_DE[canal_de_tab((pestana or {}).get("ws"))]
     if motor == "opencode":
         from control import opencode as _oc
         env = _oc.entorno_servidor("preguntar", base=base, pestana=pestana)
-        env.update(nucleo_servidor(motor, (pestana or {}).get("cerebro"), env))
+        env.update(nucleo_servidor(motor, (pestana or {}).get("cerebro"), env,
+                                   estricto=estricto_de(canal_de_tab((pestana or {}).get("ws")), motor)))
     else:
         from control import entorno as _en
         env = _en.para_motor(base, pestana, motor)
@@ -271,13 +372,14 @@ def _entorno_servidor(motor, extra, pestana):
 
 def servidor_de(motor, brain, pestana=None):
     """Las opciones del conector de `motor` para su servidor ({} si no usa uno): el que ya está
-    encendido para este cerebro o uno que la página enciende ahora. Levanta si no arrancó. El escritorio tiene el
-    suyo (su pestaña, su entorno y sus manos): (motor, cerebro, «escritorio»)."""
+    encendido para este cerebro o uno que la página enciende ahora. Levanta si no arrancó. Cada canal fijo que no es
+    el del CLI tiene el suyo (su pestaña, su entorno y, en el escritorio, sus manos): (motor, cerebro, canal)."""
     if motor not in CON_SERVIDOR:
         return {}
     clave = (motor, os.path.realpath(str(brain)))
-    if _canal((pestana or {}).get("ws")) == ESC:
-        clave += (ESC,)
+    canal = canal_de_tab((pestana or {}).get("ws"))
+    if canal != NAV:
+        clave += (canal,)
     with _SERV_LOCK:
         enciende = _SERV_ENCIENDE.setdefault(clave, threading.Lock())
     with enciende:
@@ -319,7 +421,7 @@ def _anotado(fn, clave, *pid):
     dueño (este proceso). Falla-suave."""
     try:
         motor, brain = clave[:2]
-        return fn("pagina-" + motor + ("-" + ESC if clave[2:] == (ESC,) else ""), brain, *pid)
+        return fn("pagina-" + motor + "".join("-" + c for c in clave[2:]), brain, *pid)
     except Exception:
         return None
 
@@ -456,7 +558,30 @@ MANOS_NOMBRE = "escritorio"
 #: hay dos tarjetas para lo mismo.
 MANOS_LIBRES = ("contexto_escritorio", "leer_ventana", "ver_pantalla", "senalar", "encargar", "actuar",
                 # ronda 2, carril 6 (manos de trabajo): como actuar, su OK es la ficha de la app del monito (su portero)
-                "buscar_archivo", "abrir", "redactar_correo")
+                "buscar_archivo", "abrir", "redactar_correo",
+                # A2 · las manos de tocar: como actuar, su candado es la ficha de la app del Compañero (su portero)
+                "senalar_y_tocar", "desplazar", "escribir_en", "ajustar",
+                # 29-nov · los recorridos guiados: solo enseñan, como senalar (nunca hacen clic)
+                "recorrido")
+#: La pizarra (P4-a): solo explica (el agente da el contenido y la app la acomoda), nada se hace en la Mac: libre.
+MANOS_LIBRES = MANOS_LIBRES + ("pizarra",)
+#: Con el interruptor de desarrollo de la pantalla (escritorio/manos_mcp.PANTALLA), todas las de arriba.
+MANOS_LIBRES_PANTALLA = MANOS_LIBRES
+#: Sin él (lo que se publica, 30-nov): encargar, abrir y el borrador de correo (manos_mcp.TRABAJO_SIN_PANTALLA: el dueño
+#: todavía lo decide) y la pizarra. Nada que mire, señale o toque la pantalla.
+MANOS_LIBRES_SIN_PANTALLA = ("encargar",) + ("abrir", "redactar_correo") + ("pizarra",)
+
+
+def _pantalla():
+    """¿El interruptor de desarrollo de la pantalla? (= escritorio/manos_mcp.PANTALLA: solo en una copia de desarrollo)."""
+    try:
+        import puertas
+        return puertas.variable("WORKSPACE_PANTALLA")
+    except Exception:
+        return False
+
+
+MANOS_LIBRES = MANOS_LIBRES_PANTALLA if _pantalla() else MANOS_LIBRES_SIN_PANTALLA
 #: Lo más que espera un motor a una herramienta de las manos (escritorio/manos_mcp.TOPES: señalar, 75 s, + margen).
 MANOS_TOPE_S = 140
 #: OpenClaw rechaza servidores MCP por sesión (cable-openclaw): ahí no van (su guía no las ofrece).
@@ -511,7 +636,8 @@ def sin_preaprobar(args):
 
 
 def estricto_claude(extra):
-    """Modo escritorio en Claude Code: su --allowedTools de todo el núcleo se cambia por lo libre del monito."""
+    """Modo escritorio en Claude Code: su --allowedTools es SOLO lo libre del monito (el servidor de Workspace entero,
+    como en su terminal, y las manos libres): nada más de la sesión se preaprueba."""
     from control import propias
     E = propias.politica_escritorio()
     out = [a for a in (extra or []) if not str(a).startswith("--allowedTools")]
@@ -520,9 +646,10 @@ def estricto_claude(extra):
 
 def _entorno_manos(env):
     """De la pestaña, lo que lleva el servidor de las manos (sabe de qué agente y qué conversación es)."""
+    # (y el interruptor de desarrollo de la pantalla, si la página lo trae: manos_mcp.PANTALLA lo vuelve a revisar)
     return {k: str(v) for k, v in sorted((env or {}).items())
             if k in ("WORKSPACE_ROOT", "WORKSPACE_BRAIN", "WORKSPACE_WID", "WORKSPACE_WS", "WORKSPACE_ENGINE",
-                     "WORKSPACE_VIA")}
+                     "WORKSPACE_VIA", "WORKSPACE_PANTALLA")}
 
 
 def manos_opencode():
@@ -534,20 +661,11 @@ def manos_opencode():
 
 
 def estricto_opencode():
-    """Modo escritorio en OpenCode: preguntar antes de editar, correr, ir a internet, salir de su carpeta y usar del
-    núcleo lo que no es libre en el monito (sus herramientas se llaman <servidor>_<herramienta>). A VERIFICAR en vivo."""
-    from control import propias
-    E = propias.politica_escritorio()
+    """Modo escritorio en OpenCode: preguntar antes de editar, correr, ir a internet y salir de su carpeta. Las
+    herramientas de Workspace no preguntan (permisos claros, 1-dic: todas, como en su terminal). A VERIFICAR en vivo."""
     # ronda 2 · E8: sin ayudantes en el monito (su herramienta `task`, negada en la config de ESTA corrida)
-    p = {"edit": "ask", "bash": "ask", "webfetch": "ask", "external_directory": "ask", "task": "deny"}
-    try:
-        from arquitectura import nucleo_mcp
-        for h in nucleo_mcp.herramientas():
-            if h.get("name") not in E.LIBRES_NUCLEO:
-                p["workspace_%s" % h["name"]] = "ask"
-    except Exception:
-        pass
-    return {"permission": p}
+    return {"permission": {"edit": "ask", "bash": "ask", "webfetch": "ask", "external_directory": "ask",
+                           "task": "deny"}}
 
 
 def _con_manos(motor, out):
@@ -588,11 +706,13 @@ def nucleo_para(motor, brain, wid, agente="", canal=NAV, ws=NAV):
     sus hooks no cuentan como su terminal) y, según su vía, el plugin del paquete con el MCP preaprobado
     y el tono (Claude Code: `extra`) o el servidor `workspace` en su sesión ACP (`mcp_servers`).
     modo escritorio (`canal` «escritorio»): su pestaña, WORKSPACE_VIA=escritorio y, si están, las manos (_con_manos).
+    C0: cada canal fijo, con lo que dice su registro (su pestaña, su vía, sus manos y su regla).
     H4-a (`ws`): la pestaña de la página que la pide (su WORKSPACE_WS).
     {} si el paquete está apagado, el motor no va por aquí o algo falla."""
-    canal = _canal(_t(ws, canal))
-    out = _nucleo_para(motor, brain, wid, agente, canal, ws)
-    if out and canal == ESC and manos_para(motor):
+    tab = _t(ws, canal)
+    canal = canal_de_tab(tab)
+    out = _nucleo_para(motor, brain, wid, agente, canal, tab)
+    if out and de_canal(canal, "manos") and manos_para(motor):
         try:
             return _con_manos(motor, out)
         except Exception:
@@ -617,16 +737,17 @@ def _nucleo_para(motor, brain, wid, agente, canal, ws=NAV):
             return {}
         pkg = S.instalar(brain)                 # F7: el de este cerebro (sus skills en el plugin)
         valores = {"paquete": pkg[ficha["paquete"]["formato"]], "cerebro": str(brain), "python": S.python()}
-        pestana_env = {"WORKSPACE_BRAIN": str(brain), "WORKSPACE_WID": str(wid), "WORKSPACE_WS": ESC if canal == ESC else (ws or NAV),
+        estricto = estricto_de(canal, motor)
+        pestana_env = {"WORKSPACE_BRAIN": str(brain), "WORKSPACE_WID": str(wid), "WORKSPACE_WS": ws or NAV,
                        "WORKSPACE_ENGINE": motor, "WORKSPACE_ROOT": os.path.dirname(os.path.abspath(__file__)),
                        "WORKSPACE_VIA": VIA_DE[canal]}
-        if canal == ESC and manos_para(motor):
+        if de_canal(canal, "manos") and manos_para(motor):
             pestana_env["WORKSPACE_MANOS"] = "1"        # la guía del escritorio (la de «argv») ofrece las manos
         env = dict(os.environ, **pestana_env)
         if motor == "claude-code":
             argv, env, _info = nucleo.aplicar(motor, brain, ["claude"], env, valores, ficha=ficha)
             extra = ["--plugin-dir", valores["paquete"]] + argv[1:]
-            return {"extra": estricto_claude(extra) if canal == ESC else extra, "env": env}
+            return {"extra": estricto_claude(extra) if estricto else extra, "env": env}
         if codex:
             # arq-default: su app-server con el mismo servidor MCP que su terminal (-c mcp_servers.workspace…, con
             # env_vars: Codex le recorta el entorno a sus servidores MCP)
@@ -659,7 +780,7 @@ def _nucleo_para(motor, brain, wid, agente, canal, ws=NAV):
         # su modo ACP no acepta (verificado en real, 18-nov: `kiro-cli acp --agent-engine v3` rechaza
         # «--trust-tools»; el MCP de la sesión ACP se declara en `mcp_servers`, sin esa bandera)
         extra = [a for a in argv[1:] if not any(a == b or a.startswith(b + "=") for b in ACP_NO_ACEPTA.get(motor, ()))]
-        if canal == ESC:
+        if estricto:
             extra = sin_preaprobar(extra)        # modo escritorio: lo que no es libre pregunta (y lo libre, por nombre)
         if motor in ACP_CON_PLUGIN:
             return {"env": env, "cmd": base + ["--plugin-dir", valores["paquete"]] + extra}
@@ -751,10 +872,10 @@ def cerebro(agente):
 
 
 def pestana(agente, crear=False, canal=NAV, tab=NAV):
-    """(cerebro, bt, wid) de la conversación de la página del agente (o la del escritorio, con `canal`), o None.
-    `crear`: la siembra si todavía no existe (nace con el primer mensaje). `tab` (H4-a): la de otra pestaña, una de sus
-    sesiones por su slug (esa no se siembra aquí: la crea «+», tab_abrir)."""
-    canal = _canal(_t(tab, canal))
+    """(cerebro, bt, wid) de la conversación de la página del agente (o la de otro canal fijo, con `canal`: la del
+    escritorio, la de su trabajo), o None. `crear`: la siembra si todavía no existe (nace con el primer mensaje). `tab`
+    (H4-a): la de otra pestaña, una de sus sesiones por su slug (esa no se siembra aquí: la crea «+», tab_abrir)."""
+    canal = canal_de_tab(_t(tab, canal))
     if canal == NAV and _tab(tab) != NAV:
         return _cacheado(("pestana", agente, tab), lambda: _pestana_de_sesion(agente, tab))
     clave = ("pestana", agente) if canal == NAV else ("pestana", agente, canal)
@@ -771,24 +892,23 @@ def _pestana(agente, crear, canal=NAV):
     brain = cerebro(agente)
     if not brain:
         return None
-    esc = _canal(canal) == ESC
+    canal = _canal(canal)                       # C0: la pestaña fija de ESE canal (su slug es su nombre)
     for vuelta in (0, 1):
         try:
             soc = reg.socio(brain)
-            tabs = LW._pestanas_escritorio(brain, soc) if esc else LW._pestanas_web(brain, soc)
-            bt = next((t for t in tabs if t.get("slug") == (ESC if esc else NAV)), None)
+            bt = next((t for t in LW._pestanas_de_canal(brain, soc, canal) if t.get("slug") == canal), None)
         except Exception:
             bt = None
         if bt:
             return brain, bt, LW._wid_de(bt)
-        if not crear or vuelta or not (LW._sembrar_escritorio(agente) if esc else LW._sembrar_navegador(agente)):
+        if not crear or vuelta or not LW._sembrar_canal(agente, canal):
             return None
     return None
 
 
 def _pestana_de_sesion(agente, slug):
     """H4-a · (cerebro, bt, wid) de la sesión `slug` del agente (también si está archivada), o None. Nunca la de siempre
-    ni la del monito de escritorio."""
+    ni la de otro canal fijo (el monito de escritorio, su trabajo)."""
     import agent_brand
     import sessions_registry as reg
     LW = _LW()
@@ -799,8 +919,8 @@ def _pestana_de_sesion(agente, slug):
         bt = next((t for t in LW._pestanas_web(brain, reg.socio(brain)) if t.get("slug") == slug), None)
     except Exception:
         return None
-    if not bt or bt.get("canal") in (agent_brand.CANAL_NAVEGADOR, _PP().ESC):
-        return None
+    if not bt or bt.get("canal") or bt.get("slug") in agent_brand.CANALES_FIJOS:
+        return None                             # una conversación fija (de cualquier canal) no es una sesión
     wid = LW._wid_de(bt)
     return (brain, bt, wid) if wid else None
 
@@ -833,16 +953,21 @@ def _guardar_prefs(agente, d):
     os.replace(tmp, r)
 
 
-def motor_de(agente, brain=None):
+def motor_de(agente, brain=None, canal=NAV):
     """El motor de la conversación: el que eligió el socio en la página; si no, el del
-    último tramo de su historial; si no, el del agente."""
-    m = prefs(agente).get("motor")
+    último tramo de su historial; si no, el del agente.
+    C2 · el del Compañero (`canal` escritorio o escritorio-trabajo: lo comparten su plática y su trabajo) es SUYO:
+    prefs["motor_escritorio"]; si no eligió, el del último tramo de SU plática (nunca el del historial del CLI); si
+    no, el del agente. Ni lo que eligió en el CLI: cambiar uno nunca cambia el otro (plan v3)."""
+    canal = _canal(canal)
+    p = prefs(agente)
+    m = p.get(CANAL[canal]["motor"])
     if m:
         return m
     LW = _LW()
     brain = brain or cerebro(agente)
     try:
-        tr = LW._tramos(_leer_historial(brain)) if brain else []
+        tr = LW._tramos(_leer_historial(brain, CANAL[canal]["tramos"])) if brain else []
         if tr and tr[-1][0]:
             return tr[-1][0]
     except Exception:
@@ -937,9 +1062,9 @@ def _terminal_viva(motor, sesion):
 
 
 def terminal_abierta(agente, brain, wid, canal=NAV):
-    """¿La terminal de esta conversación está abierta? (la página no escribe encima). En la del monito (canal
-    escritorio) solo cuenta una terminal de verdad en ESA conversación (su número, en los procesos o en sus avisos):
-    nunca un registro de panel por agente y pestaña, que pudo heredar otra terminal."""
+    """¿La terminal de esta conversación está abierta? (la página no escribe encima). En la de un canal oculto (el
+    monito de escritorio, su trabajo) solo cuenta una terminal de verdad en ESA conversación (su número, en los procesos
+    o en sus avisos): nunca un registro de panel por agente y pestaña, que pudo heredar otra terminal."""
     try:
         from arquitectura import registro
         inicio = _inicio_de_su_terminal(registro.leer(brain, wid)[0])
@@ -952,7 +1077,7 @@ def terminal_abierta(agente, brain, wid, canal=NAV):
                                 {"reason": "sin_proceso", "origen": registro.ORIGEN_PAGINA})
     except Exception:
         pass
-    if _canal(canal) == ESC:
+    if de_canal(canal, "oculta"):
         return _terminal_viva("claude-code", wid) is True
     try:
         import aviso_panel
@@ -991,7 +1116,7 @@ class _Sesion:
         self.tab = _t(tab, canal)
         #: modo escritorio (D1-a): «navegador» (la página y el hub) o «escritorio» (el Compañero): su pestaña, su
         #: historial, su sesión del motor, su guía y, en el escritorio, sus manos
-        self.canal = _canal(self.tab)
+        self.canal = canal_de_tab(self.tab)
         self.con = None
         self.solo_mirar = ""
         #: cable-openclaw: no abrió por algo pasajero (su gateway aún encendiendo, sin respuesta a tiempo): la caja sigue
@@ -1082,8 +1207,8 @@ class _Sesion:
     @property
     def _otra(self):
         """¿Es OTRA pestaña de la página (H4-a: una de sus sesiones, con su registro en pagina_pestanas)? Ni la de
-        siempre ni la del Compañero de escritorio, que no son sesiones de su programa."""
-        return self.tab not in (NAV, ESC)
+        siempre ni la de otro canal fijo (las del Compañero), que no son sesiones de su programa."""
+        return self.tab not in CANAL
 
     def _al_hist(self, evs, desde=None):
         """Al historial de ESTA pestaña (la de siempre, con las llamadas de siempre)."""
@@ -1207,22 +1332,24 @@ class _Sesion:
         if mc == "codex":
             # B05 (el sandbox del nivel del agente), cable-codex (la carpeta «untrusted» solo en el hilo) y lo prohibido
             # de leer (el perfil de permisos del hilo): hilo_codex. En el monito, su regla: hilo_codex_escritorio
-            opciones.update(hilo_codex_escritorio(self.brain) if self.canal == ESC else hilo_codex(self.brain))
+            opciones.update(hilo_codex_escritorio(self.brain) if estricto_de(self.canal, motor)
+                            else hilo_codex(self.brain))
         elif mc == "kiro":
             # lo prohibido de leer: su agente de la página (cierre auditoría); en el monito, el que pregunta
-            opciones.update(opciones_kiro(self.brain, canal=self.canal))
+            opciones.update(opciones_kiro(self.brain, canal=self.canal, estricto=estricto_de(self.canal, motor)))
         sid = None
         if motor == "claude-code":
             opciones["terminal_abierta"] = lambda s: terminal_abierta(self.agente, self.brain, self.wid, canal=self.canal)
             # el mismo --permission-mode que su terminal (Configuración → Permisos): «Automático» de fábrica. Modo
             # escritorio (decisión del dueño, 21-nov): el monito pregunta todo lo que no es libre, con cualquier nivel
-            opciones["modo_permisos"] = "manual" if self.canal == ESC else modo_claude(self.brain)
+            estricto = de_canal(self.canal, "estricto")
+            opciones["modo_permisos"] = "manual" if estricto else modo_claude(self.brain)
             # y los mismos permisos de sesión que su lanzador (B04): el avance de una skill sin una tarjeta por paso
             # y lo protegido negado, con cualquier nivel (en el monito, solo lo negado: nada pasa sin preguntar)
-            ajustes = ajustes_claude_escritorio(self.brain) if self.canal == ESC else ajustes_claude(self.brain)
+            ajustes = ajustes_claude_escritorio(self.brain) if estricto else ajustes_claude(self.brain)
             if ajustes:
                 opciones["settings"] = ajustes
-            modelo = (p.get("modelo") or {}).get(motor)
+            modelo = (p.get(de_canal(self.canal, "modelo")) or {}).get(motor)     # C2: el modelo de SU canal
             if modelo:
                 opciones["modelo"] = modelo
             sid = self.wid                      # la misma conversación que su terminal
@@ -1246,13 +1373,13 @@ class _Sesion:
                 from control.openclaw import comando_acp
                 opciones["cmd"] = comando_acp(clave)
             else:                                # sin su agente: lo de antes (la sesión guardada del conector)
-                ses = (p.get(_SESIONES[self.canal]) or {}) if self.tab in (NAV, ESC) else self._sesiones_tab(mc)
+                ses = (p.get(_SESIONES[self.canal]) or {}) if not self._otra else self._sesiones_tab(mc)
                 sid = ses.get(mc) or ses.get(motor)
             # con la clave, cada session/new del puente va a ESA sesión del gateway (como con su terminal): sin sid
         else:
             # la sesión es del conector (la de su ACP no sirve para su gateway); antes se guardaba por motor. H4-a: la
             # de otra pestaña, la suya (la que le abrió la página o la de su programa)
-            ses = (p.get(_SESIONES[self.canal]) or {}) if self.tab in (NAV, ESC) else self._sesiones_tab(mc)
+            ses = (p.get(_SESIONES[self.canal]) or {}) if not self._otra else self._sesiones_tab(mc)
             sid = ses.get(mc) or (ses.get(motor) if mc != motor else None)
         # la pestaña de la página: su identidad llega al motor (y a su servidor) en lugar de la que herede este
         # proceso; sin ella la capa de control quitaba también WORKSPACE_BRAIN/WID/WS y el MCP núcleo no sabía dónde
@@ -1260,8 +1387,9 @@ class _Sesion:
         pestana = {"ws": self.tab, "wid": self.wid, "agente": self.agente, "cerebro": str(self.brain)}
         try:
             # F6: el núcleo, como en su terminal (antes que su servidor: así el servidor ya encuentra el proyecto listo)
+            # C0: el de su canal (su pestaña fija) o, en otra pestaña, el de esa pestaña
             nucleo = nucleo_para(motor, self.brain, self.wid, agente=self.agente) if self.tab == NAV else \
-                nucleo_para(motor, self.brain, self.wid, agente=self.agente, canal=ESC) if self.tab == ESC else \
+                nucleo_para(motor, self.brain, self.wid, agente=self.agente, canal=self.tab) if not self._otra else \
                 nucleo_para(motor, self.brain, self.wid, agente=self.agente, ws=self.tab)
             if not terminal:                    # F4: con su terminal abierta, el servidor es el de ella
                 opciones.update(servidor_de(mc, self.brain, pestana))   # el servidor local de su conector (OpenCode)
@@ -1271,6 +1399,8 @@ class _Sesion:
             opciones["pestana"] = pestana
             fab = FABRICA or _control().conector
             con = fab(mc, **opciones)
+            # 1-dic: abierta con la regla que pregunta todo: el portero del encargo puede contestar por el socio
+            con.estricto_encargo = self.canal == ESC_TRABAJO and estricto_de(self.canal, motor)
             try:
                 nuevo = con.abrir(sid)
             except Exception:
@@ -1281,7 +1411,8 @@ class _Sesion:
                 con = fab(mc, **opciones)       # no se pudo retomar: una nueva
                 nuevo = con.abrir(None)
             if motor == "claude-code" and not (_existe_en_claude(LW, self.brain, self.wid) if self.tab == NAV else
-                                               _existe_en_claude(LW, self.brain, self.wid, canal=ESC) if self.tab == ESC else
+                                               _existe_en_claude(LW, self.brain, self.wid, canal=self.tab)
+                                               if not self._otra else
                                                _existe_en_claude(LW, self.brain, self.wid, tab=self.tab, sid=sid)):
                 con._existe = False             # la primera corrida la crea con --session-id <wid>
         except Exception as e:
@@ -1314,7 +1445,7 @@ class _Sesion:
                 self.con_nucleo, self.guia_dada = trae_nucleo(motor, nucleo), False
                 # ...salvo en la conversación de su terminal abierta (F4): es la de su terminal, y ahí no es un chat
                 self.guia = "" if terminal else guia_para(motor, self.con_nucleo, canal=self.canal,
-                                                          manos=self.canal == ESC and self.con_nucleo
+                                                          manos=de_canal(self.canal, "manos") and self.con_nucleo
                                                           and _paquete_activo() and manos_para(motor))
                 self.compartida = terminal or None
                 # F4c: lo que ya había en su conversación (lo de antes de unirse) se trae con el motor libre
@@ -1597,16 +1728,12 @@ class _Sesion:
             return self._cambio_mientras()
         # F3c, punto 1: si desde su última vez la conversación siguió con otros motores, esos turnos van UNA vez
         # antes de tu mensaje (la nota de contexto del sistema de antes, entera: por la capa de control no hay caja
-        # que desbordar). Se cuenta solo si el mensaje salió. La conversación del escritorio no la lleva (es otra); la
-        # de la página lleva, una vez, lo que le pasaste del escritorio («Seguir en la página»)
+        # que desbordar). Se cuenta solo si el mensaje salió. C2: cada canal lleva la suya, de SU historial (el
+        # Compañero cambia de motor sin perder su plática). Plan v3: nada del Compañero entra a la del CLI.
         if self.tab == NAV:
             nota, marcar = _nota_de_contexto(self.brain, motor)
-            del_esc, marcar_esc = _nota_del_escritorio(self.agente)
-        elif self.tab == ESC:
-            nota, marcar, del_esc, marcar_esc = "", None, "", None
-        else:                                   # H4-a: otra pestaña de la página
+        else:                                   # otro canal fijo, o H4-a: otra pestaña de la página
             nota, marcar = _nota_de_contexto(self.brain, motor, tab=self.tab)
-            del_esc, marcar_esc = "", None
         # modo escritorio (D3-a): lo que tenía enfrente, como contexto (una línea), no como lo que escribió
         linea = (frente or {}).get("linea") or ""
         # E9: lo que quedó sin contestar por un reinicio de la página (una vez; se quita solo si el mensaje salió)
@@ -1625,7 +1752,7 @@ class _Sesion:
             # motor tardaba más de 2 ms (una máquina cargada)
             inicio = time.time()
             try:
-                con.mandar("\n\n".join(x for x in (guia, del_esc, nota, reinicio, linea, texto) if x))
+                con.mandar("\n\n".join(x for x in (guia, nota, reinicio, linea, texto) if x))
                 falla = None
                 break
             except Exception as e:
@@ -1658,12 +1785,11 @@ class _Sesion:
                 self.guia_dada = True
             if reinicio:
                 nota_de_interrumpidos(self.brain, self.wid)       # contada: no se repite
-            for m in (marcar, marcar_esc):
-                if m:
-                    try:
-                        m()
-                    except Exception:
-                        pass
+            if marcar:
+                try:
+                    marcar()
+                except Exception:
+                    pass
             self.vistos.add(cid)
             self.turno_pendiente = True
             self.cid, self.texto, self.herr, self.error, self.termino = cid, "", [], None, 0.0
@@ -1674,8 +1800,10 @@ class _Sesion:
             self.desde = inicio
             if not reintento:
                 self._al_hist([_ev("yo", texto, motor, envio_id=cid, contexto=bool(nota), sesion_motor=con.sesion,
-                                   frente=(frente or {}).get("resumen"), del_escritorio=bool(del_esc))])
-            _al_registro(self, "user_prompt", {"prompt": texto, "reintento": bool(reintento)})
+                                   frente=(frente or {}).get("resumen"))])
+            # (con su envío: en la conversación que solo hace encargos, lo que contesta una pregunta es SU respuesta,
+            # no la instrucción de otro encargo: _contestada, hallazgo 4)
+            _al_registro(self, "user_prompt", {"prompt": texto, "reintento": bool(reintento), "envio_id": cid})
             _avisar()
         self._skills_al_mandar(cid)
         return {"ok": True}
@@ -1683,18 +1811,31 @@ class _Sesion:
     def _acotar_encargo(self, con, cid):
         """Si `cid` es un encargo: su turno va con SU nivel (el conector lo pone solo para esa corrida). None si sale;
         si no se puede acotar como dice su nivel, la respuesta de error (y el encargo queda en error): no sale."""
+        solo = de_canal(self.canal, "solo_encargos")
         try:
             reg = _E().regimen_turno(self.brain, cid)
+            if reg is None and solo:
+                # C1: la conversación de trabajo del Compañero solo hace encargos: lo que le contestas a uno (su
+                # pregunta) va con el nivel de ESE encargo, el dueño de la pregunta (su id va en `cid`: hallazgo 4,
+                # nunca el del más nuevo); sin saber de cuál es, con lo más chico (no sale)
+                reg = _E().regimen_de_conversacion(self.brain, self.canal, cid) or {"nivel": {"acotado": True}}
         except Exception:
-            reg = None if not str(cid).startswith("en-") else {"nivel": {"acotado": True}}
+            reg = None if not (str(cid).startswith("en-") or solo) else {"nivel": {"acotado": True}}
         if reg is None:
             return None
         n = reg.get("nivel") or {}
         if not n.get("acotado"):
             return None if n.get("como_pagina") else self._encargo_no_sale(cid, "su motor no se puede acotar")
         try:
-            cfg = regimen_claude(self.brain, reg) if self.motor == "claude-code" else None
-            ok = bool(cfg) and bool(getattr(con, "acota_turnos", False)) and con.para_el_turno(**cfg)
+            if self.motor == "claude-code":
+                cfg = regimen_claude(self.brain, reg)
+                ok = bool(cfg) and bool(getattr(con, "acota_turnos", False)) and con.para_el_turno(**cfg)
+            elif _E().por_permisos(self.motor) and reg.get("carpeta"):
+                # 1-dic: su motor pregunta antes de escribir y de correr; el portero del encargo contesta con SU nivel
+                # (solo si esta conversación se abrió con la regla que pregunta todo: estricto_encargo)
+                ok = bool(con.para_el_encargo(reg["carpeta"], reg["cerebro"], n, eid=reg.get("id") or ""))
+            else:
+                ok = False
         except Exception:
             ok = False
         return None if ok else self._encargo_no_sale(cid, "su conector no pudo acotar este turno")
@@ -1702,9 +1843,9 @@ class _Sesion:
     def _encargo_no_sale(self, cid, por):
         try:
             pasos = _E()._pasos()
-            eid = "s-" + str(cid)[3:]
+            eid = _E().dueno_de(cid) or "s-" + str(cid)[3:]      # (tu respuesta a uno: el de su dueño, hallazgo 4)
             d = pasos.leer(eid, self.brain)
-            if d.get("encargo"):
+            if d.get("encargo") and not d["encargo"].get("fin"):  # uno que ya terminó (o paraste) se queda así
                 d["estado"] = "error"
                 d["encargo"]["fin"] = {"estado": "error", "t": round(time.time(), 3), "archivos": [], "resumen": "",
                                        "error": "No lo mandé con más permisos de los que elegiste (%s)." % por}
@@ -1718,12 +1859,26 @@ class _Sesion:
         """Tu mensaje salió: lo que una skill te pedía ya no te espera. Con su botón, en la caja o el archivo que pidió
         (rq-/ar-), contestado: sigue corriendo. Otra cosa (cambiaste de tema, «Saltar este paso»): corre con lo que pedía
         pendiente; si el turno acaba sin que siga, se pausa «quedó pendiente: ¿…?». Su instrucción (skill-) y «Hacer
-        ahora» (ha-) no la tocan. Sin el candado global (lee y escribe sus archivos)."""
-        if SOLO_LEER or not cid or cid.startswith(("skill-", "ha-")) or self.tab != NAV:
+        ahora» (ha-) no la tocan. Sin el candado global (lee y escribe sus archivos). C1 (F3), la regla por canal (su
+        `skills` en el registro): en la del CLI, todo esto; en las del Compañero («respuestas»), solo lo que contestaste
+        de SU ejecución (lo que pide un encargo ya no te espera); otra pestaña (H4-a), nada."""
+        if SOLO_LEER or not cid or cid.startswith(("skill-", "ha-")) or self._otra:
             return                              # H4-a: las skills son de la conversación de siempre
-        P = _pasos()
         responde = cid.startswith(("rq-", "ar-"))
-        for e in _abiertas(self.brain):
+        if de_canal(self.canal, "skills") != "todas" and not responde:
+            return
+        P = _pasos()
+        if de_canal(self.canal, "solo_encargos"):
+            # hallazgo 4: tu respuesta lleva el id del encargo dueño de la pregunta: solo ÉL deja de esperarte (y
+            # termina con el turno de esta respuesta). Una sin dueño no toca la pregunta de nadie
+            dueno = _E().dueno_de(cid) if cid.startswith("rq-") else ""
+            if dueno:
+                try:
+                    P.actualizar(dueno, lambda d: _E().contestado(d, cid), self.brain)
+                except Exception:
+                    pass
+            return
+        for e in _abiertas(self.brain, canal=self.canal):
             if e.get("estado") == "pide":
                 try:
                     P.actualizar(e["id"], P.contestada if responde else P.soltar_pide, self.brain)
@@ -1732,8 +1887,10 @@ class _Sesion:
 
     def _skill_del_motor(self, pedida):
         """Fix 3 · su motor usó su propia herramienta de skills: si no corre ya una (la de «Usar», o la que activó con
-        usar_skill), su ejecución `por: motor` para que la página y el hub la enseñen. Sin el candado global."""
-        if SOLO_LEER or self.tab != NAV or any(not e.get("pendiente") for e in _abiertas(self.brain)):
+        usar_skill), su ejecución `por: motor` para que la página y el hub la enseñen. Sin el candado global. C1: solo en
+        la conversación del CLI (en las del Compañero no nace una ejecución suya en la del CLI)."""
+        if SOLO_LEER or self.tab != NAV \
+                or any(not e.get("pendiente") for e in _abiertas(self.brain)):
             return
         try:
             if _IA().activar_por_motor(self.brain, self.agente, NAV, self.motor, pedida):
@@ -1759,8 +1916,9 @@ class _Sesion:
         un error de su motor → error, lo que pedía quedó sin contestar → otro_mensaje, si no → sin_fin. No se toca la
         que te pide algo, la que espera tu respuesta a una pregunta, ni la que todavía no recibe su instrucción (en la
         cola). Fix 3: la que activó su motor con su propia herramienta (por: motor) termina con su turno. Sin el
-        candado global; quien llama tiene `self.turno`."""
-        if SOLO_LEER or self.tab != NAV:
+        candado global; quien llama tiene `self.turno`. C1 (F3): solo en la del CLI («todas»); en las del Compañero
+        («respuestas») un encargo termina por su fin (encargos._resolver), no se pausa al acabar su turno."""
+        if SOLO_LEER or self.tab != NAV:        # C1 (F3): solo la del CLI («todas» en su registro)
             return                              # H4-a: las skills son de la conversación de siempre
         P = _pasos()
         with _LOCK:
@@ -2077,7 +2235,8 @@ class _Sesion:
         if not permiso and su_terminal["estado"] == "esperando_permiso" and not propio:
             permiso = {"id": "", "herramienta": su_terminal.get("herramienta") or "", "detalle": "",
                        "opciones": [], "en_terminal": True}
-        if permiso and self.canal == ESC and permiso.get("id"):
+        burbuja = de_canal(self.canal, "burbuja")
+        if permiso and burbuja and permiso.get("id"):
             leidas = [h for h in self.herr if any(str(h.get("n") or "").endswith(m) for m in
                                                   ("leer_ventana", "ver_pantalla", "contexto_escritorio"))]
             permiso = dict(permiso, leyo=bool(leidas))
@@ -2111,12 +2270,14 @@ class _Sesion:
              "hace": self.hace if trabajando else None, "hizo": list(self.hizo),
              "terminal": compartida or (est["estado"] not in ("sin_datos", "cerrado")
                                         and _terminal_en_registro(eventos))}
-        if self.canal == ESC:
+        if burbuja:
             # Monito UX: lo que está haciendo en simple («Leyendo «README.md»») y lo que el socio dejó pasar en este
             # trabajo («Sí, y lo demás en esta carpeta»)
             h = f.get("hace") or {}
             f["hace_frase"] = _frases().hace(h.get("n"), h.get("d"), h.get("f"), carpeta=self.brain) if h else ""
             f["licencia"] = licencia_de(con, self.brain)
+            # 1-dic · el mensaje que está contestando ahora (su cid): lo que va escribiendo es de ESE mensaje
+            f["cid"] = str(self.cid or "") if trabajando else ""
             # ronda 2 · P2-b/P5-a (control/ausente.py): todos los permisos que esperan y lo que quedó para después
             from control import ausente
             f["fichas"] = ausente.para_la_foto(self, con)
@@ -2165,7 +2326,7 @@ def _existe_en_claude(LW, brain, wid, tab=NAV, sid=None, canal=NAV):
     try:
         with LW._HIST_LOCK:
             if any(e.get("motor") == "claude-code" and e.get("rol") == "agente"
-                   for e in (LW._eventos(brain) if _canal(canal) == NAV else _leer_historial(brain, canal))):
+                   for e in (LW._eventos(brain) if _canal(canal) == NAV else _leer_historial(brain, _canal(canal)))):
                 return True
     except Exception:
         pass
@@ -2291,7 +2452,11 @@ def _ruta_historial(brain, tab=NAV, canal=NAV):
     escritorio: el suyo, aparte)."""
     LW = _LW()
     t = _t(tab, canal)
-    return LW._eventos_path(brain) if t == NAV else LW._eventos_path(brain, canal=ESC) if t == ESC else LW._eventos_path(brain, t)
+    if t == NAV:
+        return LW._eventos_path(brain)
+    if t in CANAL:                              # C0: el de cada canal fijo, aparte
+        return LW._eventos_path(brain, canal=t)
+    return LW._eventos_path(brain, t)
 
 
 def _leer_historial(brain, tab=NAV, canal=NAV):
@@ -2469,8 +2634,9 @@ def _avisar():
 def sesion(agente, crear=False, canal=NAV, tab=NAV):
     """La sesión de la página del agente (la crea si hace falta). None si no hay pestaña. Con `canal` «escritorio», la
     del monito de escritorio: otra pestaña, otro historial y otra sesión del motor (D1-a), con el motor del agente.
-    `tab` (H4-a): la de otra pestaña (una de sus sesiones), con su motor."""
-    canal = _canal(_t(tab, canal))
+    `tab` (H4-a): la de otra pestaña (una de sus sesiones), con su motor. C0/C2: la de cada canal fijo, con el motor
+    de SU canal (el del Compañero, para su plática y su trabajo)."""
+    canal = canal_de_tab(_t(tab, canal))
     if canal == NAV and _tab(tab) != NAV:
         return _sesion_de_pestana(agente, tab)
     with _LOCK:
@@ -2482,7 +2648,7 @@ def sesion(agente, crear=False, canal=NAV, tab=NAV):
             return None
         brain, _bt, wid = p
         s = _Sesion(agente, brain, wid, motor_de(agente, brain)) if canal == NAV else \
-            _Sesion(agente, brain, wid, motor_de(agente, brain), canal=canal)
+            _Sesion(agente, brain, wid, motor_de(agente, brain, canal), canal=canal)
         s.solo_mirar = solo_mirar_de(s.motor, s._nombre())
         s.turno.acquire()                       # B11: nada tuyo sale por ella hasta conciliar (es nueva: nadie la tiene)
         _SES[_clave(agente, canal)] = s
@@ -2875,9 +3041,9 @@ def guia_para(motor, con_nucleo, canal=NAV, manos=False):
         from arquitectura import modo_chat
         if con_nucleo and modo_chat.via(motor) == "argv":
             return ""
-        if _canal(canal) == ESC:
-            return modo_chat.guia(con_nucleo=con_nucleo, canal=ESC, manos=manos)
-        return modo_chat.guia(con_nucleo=con_nucleo)
+        if de_canal(canal, "manos"):            # C0: la del monito, con sus manos si las trae
+            return modo_chat.guia(con_nucleo=con_nucleo, canal=_canal(canal), manos=manos)
+        return modo_chat.guia(con_nucleo=con_nucleo, canal=_canal(canal))
     except Exception:
         return ""
 
@@ -2906,8 +3072,11 @@ def _perfil_al_dia(agente, brain):
 
 
 def _foto_de(agente, canal=NAV):
-    if _canal(canal) == ESC:
+    canal = _canal(canal)
+    if canal == ESC:
         return _foto_escritorio(agente)
+    if canal != NAV:                            # la de trabajo del Compañero va en sus encargos (encargos.de)
+        raise CanalDesconocido(canal)
     from arquitectura import registro
     p = pestana(agente)
     if not p:
@@ -2921,8 +3090,8 @@ def _foto_de(agente, canal=NAV):
                 "perfil": _perfil_al_dia(agente, brain)})
     brain, _bt, wid = p
     s = sesion(agente)
-    if not SOLO_LEER:
-        s.seguir_terminal()                     # F4: su terminal abierta → a su conversación, en vivo
+    if not SOLO_LEER and chat_del_hub():
+        s.seguir_terminal()                     # F4: su terminal abierta → a su conversación, en vivo (solo con el chat)
     eventos = registro.leer(brain, wid)[0]
     f = s.foto(eventos)
     f["ejecuciones"] = _ejecuciones(agente)
@@ -2952,7 +3121,7 @@ def _foto_tab(agente, rec):
         return {"estado": "dormido", "existe": False, "viva": False, "motor": rec.get("motor") or "", "cola": [],
                 "solo_mirar": "Esta sesión ya no está en su lista.", "fuente": "nucleo", "tab": sl, "falta": True}
     brain, _bt, wid = p
-    if not SOLO_LEER:
+    if not SOLO_LEER and chat_del_hub():
         s.seguir_terminal()
     eventos = registro.leer(brain, wid)[0]
     f = s.foto(eventos)
@@ -2993,10 +3162,11 @@ def _foto_escritorio(agente):
     from arquitectura import registro
     p = pestana(agente, canal=ESC)
     if not p:
-        m = motor_de(agente)
+        m = motor_de(agente, None, ESC)         # C2: el del Compañero
         return {"estado": "libre", "existe": False, "viva": False, "motor": m, "cola": [], "via": via_de(m),
                 "solo_mirar": solo_mirar_de(m, _nombre_motor(m)), "fuente": "nucleo", "canal": ESC,
-                "perfil": _perfil(agente), "encargos": _encargos_de(agente)}
+                "perfil": _perfil(agente), "encargos": _encargos_de(agente),
+                "origen_conv": origen_de_conversacion(agente, ESC), "ajustes": ajustes(agente, m, ESC)}
     brain, _bt, wid = p
     s = sesion(agente, canal=ESC)
     eventos = registro.leer(brain, wid)[0]
@@ -3007,7 +3177,10 @@ def _foto_escritorio(agente):
     f["canal"] = ESC
     f["perfil"] = _perfil_al_dia(agente, brain)
     f["conv"] = _firma_conv(brain, wid, ESC)
-    f["sin_manos"] = sin_manos_de(s.motor if s else motor_de(agente))
+    # C1: el origen de lo que nace en esta plática (sus tarjetas; un encargo pedido desde aquí corre en su trabajo)
+    f["origen_conv"] = origen_de_conversacion(agente, ESC, wid)
+    f["sin_manos"] = sin_manos_de(s.motor if s else motor_de(agente, brain, ESC))
+    f["ajustes"] = ajustes(agente, s.motor, ESC)
     f["encargos"] = _encargos_de(agente)
     return f
 
@@ -3027,24 +3200,120 @@ def _encargos_de(agente):
 
 
 def encargar(agente, pedido, titulo="", plantilla="", archivo="", base="", archivo_nombre="", archivo_datos="",
-             comandos=None, internet=None, como_pagina=False):
-    """modo escritorio · un encargo a su conversación de trabajo (la de la página), con lo que armó la app y tu clic. Con
-    SU nivel (Fable v2): lo que marcaste en su tarjeta (comandos · internet), nunca el de la página sin elegirlo."""
+             comandos=None, internet=None, como_pagina=False, origen_conv=None, canal="", base_platica=False):
+    """modo escritorio · un encargo a su conversación de trabajo, con lo que armó la app y tu clic. Con SU nivel (Fable
+    v2): lo que marcaste en su tarjeta (comandos · internet), nunca el de la página sin elegirlo. C1: `origen_conv` es
+    de dónde se pidió (la tarjeta o la conversación: {canal, agente, conv}); sin él, 409 sin_origen y nada sale.
+    `canal`: desde dónde se pide (el Compañero manda «escritorio»). `base_platica` (1-dic): la base la propuso el agente
+    en la plática; solo vale una entrega de las conversaciones del Compañero (encargos.base_de_la_platica)."""
     return _E().crear(agente, pedido, titulo=titulo, plantilla=plantilla, archivo=archivo, base=base,
                       archivo_nombre=archivo_nombre, archivo_datos=archivo_datos, comandos=comandos, internet=internet,
-                      como_pagina=como_pagina)
+                      como_pagina=como_pagina, origen_conv=origen_conv, canal=canal, base_platica=bool(base_platica))
 
 
-def encargo(agente, id, accion):
-    """modo escritorio · visto, parar o reintentar un encargo."""
-    return _E().accion(agente, id, accion)
+def encargo(agente, id, accion, origen_conv=None, canal=""):
+    """modo escritorio · visto, parar o reintentar un encargo (reintentar es un encargo nuevo: pide su origen)."""
+    return _E().accion(agente, id, accion, origen_conv=origen_conv, canal=canal)
 
 
-def pasar(de, a, ruta="", nota="", archivo_nombre="", archivo_datos="", comandos=False, internet=False, como_pagina=False):
+def reintentar(agente, id, origen_conv=None, canal=""):
+    """C1 · «Reintentar» un encargo (lo mismo que encargo(…, "reintentar")): otro igual, en SU conversación."""
+    return encargo(agente, id, "reintentar", origen_conv=origen_conv, canal=canal)
+
+
+def pasar(de, a, ruta="", nota="", archivo_nombre="", archivo_datos="", comandos=False, internet=False, como_pagina=False,
+          origen_conv=None, canal=""):
     """modo escritorio · «Pásaselo a…»: una entrega (o el archivo de verdad) a otro agente, como encargo suyo (con el
-    nivel de ESTE encargo, no el de su página: Fable v2)."""
+    nivel de ESTE encargo, no el de su página: Fable v2). C1: corre en la conversación de trabajo del destino."""
     return _E().pasar(de, a, ruta=ruta, nota=nota, archivo_nombre=archivo_nombre, archivo_datos=archivo_datos,
-                      comandos=comandos, internet=internet, como_pagina=como_pagina)
+                      comandos=comandos, internet=internet, como_pagina=como_pagina, origen_conv=origen_conv,
+                      canal=canal)
+
+
+# ── C1 · el origen de un entregable: origen_conv = {canal, agente, conv} ────
+#: Las llaves de un origen (lo demás no viaja).
+ORIGEN_LLAVES = ("canal", "agente", "conv")
+_CONV_RE = re.compile(r"^[A-Za-z0-9._:-]{0,80}$")
+
+
+def origen_de_conversacion(agente, canal, conv=""):
+    """El origen de lo que nace en esa conversación (sus tarjetas, sus encargos): {canal, agente, conv}. `conv` es el
+    número (wid) de su pestaña."""
+    return {"canal": _canal(canal), "agente": str(agente or ""), "conv": str(conv or "")}
+
+
+def sin_origen(motivo="", clave="localhost.err.sin_origen"):
+    """C1 · 409 sin_origen: no se sabe de qué conversación es, o no es una a la que se pueda mandar desde ahí (nada
+    sale, nada se escribe). `clave`: el texto para el socio (el de siempre, o uno que dice por qué)."""
+    r = {"ok": False, "status": 409, "error": clave, "sin_origen": True}
+    if motivo:
+        r["datos"] = {"motivo": str(motivo)[:200]}
+    return r
+
+
+def origen_valido(origen, agente="", superficie=""):
+    """C1 · el `origen_conv` que mandó la UI, revisado: {canal, agente, conv} con un canal del registro, del agente que
+    pide (si se dice), y su `conv`, si viene, el de la conversación de ese canal. Plan v3: desde el Compañero
+    (`superficie` «escritorio») nunca es la conversación del CLI: lo que pidas de una tarjeta vieja (de antes de esta
+    versión) se hace en la de trabajo del Compañero (canal_del_encargo) o no sale. None si no se identifica."""
+    if not isinstance(origen, dict) or any(k not in ORIGEN_LLAVES + ("heredado",) for k in origen):
+        return None
+    canal, ag, conv = origen.get("canal"), origen.get("agente"), origen.get("conv") or ""
+    if not isinstance(canal, str) or canal not in CANAL or not isinstance(ag, str) or not ag \
+            or not isinstance(conv, str) or not _CONV_RE.match(conv):
+        return None
+    if agente and ag != agente:
+        return None
+    if not cerebro(ag):
+        return None
+    if conv:
+        p = pestana(ag, canal=canal)
+        if not p or str(p[2]) != conv:
+            return None                         # su conversación ya no es esa (otra pestaña, otro wid)
+    o = {"canal": canal, "agente": ag, "conv": conv}
+    if superficie and superficie != NAV and canal == NAV:
+        o["heredado"] = True                    # del Compañero sobre algo del CLI (de antes de esta versión, F4)
+    return o
+
+
+def canal_del_encargo(origen, superficie=""):
+    """C1 · dónde corre un encargo NUEVO (crear, «Pedir cambios», reintentar, pasar) según su origen revisado:
+      · lo del Compañero (de su plática o de su trabajo): en su conversación de trabajo (`escritorio-trabajo`). También
+        «Pedir cambios» de una tarjeta nacida en la plática: lo largo nunca corre en la plática (ahí están sus manos, y
+        su instrucción no es tuya), y su feedback vuelve a donde corre;
+      · el CLI: a la suya. Desde el Compañero (`superficie`) sobre algo del CLI (una entrega vieja, F4): a la de
+        trabajo del Compañero (plan v3: nada del Compañero entra a la del CLI)."""
+    if de_canal(origen["canal"], "companero") or origen.get("heredado") or (superficie and superficie != NAV):
+        return ESC_TRABAJO
+    return NAV
+
+
+def origen_de(enc, agente=""):
+    """C1 · el origen guardado de un encargo (dónde corre y adónde vuelve lo que le pidas). Uno de antes de esta versión
+    (sin `origen_conv`) es de la conversación del CLI (F4: su seguimiento, visto y parar siguen ahí)."""
+    o = (enc or {}).get("origen_conv")
+    if isinstance(o, dict) and o.get("canal") in CANAL:
+        return {"canal": o["canal"], "agente": str(o.get("agente") or agente), "conv": str(o.get("conv") or "")}
+    return {"canal": NAV, "agente": agente, "conv": "", "heredado": True}
+
+
+def sesion_de_origen(enc, agente=""):
+    """C1 (F3) · EL ayudante: (origen, sesión o None) de un encargo, la de SU conversación (sin crearla). Lo usan el
+    seguimiento (encargos.de, firma, _turno_de), parar, responder y los permisos: nadie supone la del CLI."""
+    o = origen_de(enc, agente)
+    return o, _ses(o["agente"] or agente, canal=o["canal"])
+
+
+def _destino(origen_conv, agente, superficie=""):
+    """C1 · la conversación (su canal) a la que va una respuesta o un permiso que trae `origen_conv`, o la respuesta 409
+    sin_origen (un dict). Plan v3: desde el Compañero nunca la del CLI: lo que pide un encargo de antes de esta versión
+    (que sigue en la del CLI, F4) se contesta en el CLI (motivo «de_antes»)."""
+    o = origen_valido(origen_conv, agente, superficie)
+    if o is None:
+        return sin_origen()
+    if o.get("heredado"):
+        return sin_origen("de_antes", clave="localhost.err.encargo_de_antes")
+    return o["canal"]
 
 
 # ── Fable v2 ⛔: el turno de un encargo va acotado a SU nivel ──────────────────
@@ -3126,9 +3395,11 @@ def _pasos():
     return pasos
 
 
-def _abiertas(brain, tope=20):
-    """skills-cierre · las ejecuciones abiertas (arrancando, corriendo, pide) de la conversación de la página, de la
-    más nueva a la más vieja (sus archivos completos, no la vista de la página)."""
+def _abiertas(brain, tope=20, canal=NAV):
+    """skills-cierre · las ejecuciones abiertas (arrancando, corriendo, pide) de la conversación de la página (C1: o la
+    de `canal`: las de un encargo del Compañero son de su conversación de trabajo), de la más nueva a la más vieja (sus
+    archivos completos, no la vista de la página)."""
+    canal = _canal(canal)
     P = _pasos()
     try:
         nombres = sorted((n for n in os.listdir(P.carpeta(brain)) if n.endswith(".json")), reverse=True)[:tope]
@@ -3137,7 +3408,7 @@ def _abiertas(brain, tope=20):
     out = []
     for n in nombres:
         e = P.leer(n[:-5], brain)
-        if e and P.abierta(e) and (e.get("pestana") or NAV) == NAV:
+        if e and P.abierta(e) and (e.get("pestana") or NAV) == canal:
             out.append(e)
     return out
 
@@ -3246,18 +3517,38 @@ def _epoch(ts):
         return 0.0
 
 
-def _contestada(eventos, pid, desde):
+def _contestada(eventos, pid, desde, envio=None):
     """¿Ya se contestó? Su respuesta en el registro, o un mensaje tuyo después de la pregunta (como registro.estado:
     una pregunta del chat se da por contestada con tu siguiente mensaje). El eco de los avisos del motor en una
-    corrida de la página no es tu mensaje (registro.eco_de_la_pagina)."""
+    corrida de la página no es tu mensaje (registro.eco_de_la_pagina). `envio` (la conversación que solo hace
+    encargos): ahí cada mensaje es la instrucción de un encargo o la respuesta a uno, y solo cuenta el envío de ESTA
+    respuesta (encargos.respuesta_cid): la instrucción de otro encargo no la contesta (hallazgo 4 del advisor)."""
     from arquitectura import registro
     for x in eventos or ():
         if x.get("momento") == registro.RESPUESTA and (x.get("datos") or {}).get("id") == pid:
             return True
         if desde and x.get("momento") == "user_prompt" and not registro.eco_de_la_pagina(x) \
-                and _epoch(x.get("ts")) > desde:
+                and _epoch(x.get("ts")) > desde \
+                and (envio is None or (x.get("datos") or {}).get("envio_id") == envio):
             return True
     return False
+
+
+def _solo_encargos(canal):
+    """¿Ese canal solo hace encargos (la conversación de trabajo del Compañero)? Uno que no es del registro, no."""
+    try:
+        return bool(de_canal(canal, "solo_encargos"))
+    except CanalDesconocido:
+        return False
+
+
+def _envio_de_respuesta(e, pid):
+    """El envío de tu respuesta a la pregunta `pid`: en la conversación que solo hace encargos, con el id del encargo
+    DUEÑO de la pregunta (encargos.respuesta_cid: de ahí salen su nivel y adónde vuelve, hallazgo 4); en las demás, el
+    de siempre. Fijo para la misma pregunta: no sale dos veces."""
+    if e and _solo_encargos(e.get("pestana")):
+        return _E().respuesta_cid(e.get("id"), pid) or "rq-" + pid[-12:]
+    return "rq-" + pid[-12:]
 
 
 def _del_buzon(brain, wid, eventos, ahora=None, canal=NAV):
@@ -3297,15 +3588,29 @@ def _pide_como_pregunta(agente, ejecuciones, eventos, ahora=None):
         return None
     huella = hashlib.sha1(("%s|%s" % (p.get("desde") or "", p.get("texto"))).encode("utf-8")).hexdigest()[:8]
     pid = "pide-%s-%s" % (str(e.get("id"))[-40:], huella)
-    # su `desde` va en segundos: un mensaje tuyo del MISMO segundo (la instrucción que la arrancó) no la contesta
+    # su `desde` va en segundos: un mensaje tuyo del MISMO segundo (la instrucción que la arrancó) no la contesta. En la
+    # conversación de trabajo del Compañero, solo tu respuesta a ESTA (hallazgo 4: no la instrucción de otro encargo)
     desde = _hora_local(p.get("desde"))
-    if _contestada(eventos, pid, desde + 1 if desde else 0):
+    envio = _envio_de_respuesta(e, pid) if _solo_encargos(e.get("pestana")) else None
+    if _contestada(eventos, pid, desde + 1 if desde else 0, envio):
         return None
     opciones = [o for o in p.get("opciones") or [] if o][:12]
     ahora_paso = next((x.get("texto") for x in e.get("pasos") or [] if x.get("estado") == "now"), "")
     return {"id": pid, "pregunta": p["texto"], "tipo": "opcion" if len(opciones) >= 2 else "texto",
             "opciones": opciones if len(opciones) >= 2 else [], "paso": (ahora_paso or "")[:200],
             "en_terminal": False, "ejecucion": e.get("id")}
+
+
+def _pide_de_cada_una(agente, ejecuciones, eventos, id):
+    """Hallazgo 4 · en la conversación que solo hace encargos pueden esperarte varios a la vez, cada uno con su pregunta
+    (en las demás corre una sola: _pide_como_pregunta). La que tiene ese id, la de SU encargo, no la del más nuevo. →
+    la pregunta (con su `ejecucion`: el dueño) o None."""
+    for e in ejecuciones or ():
+        if e.get("estado") == "pide":
+            q = _pide_como_pregunta(agente, [e], eventos)
+            if q and q["id"] == id:
+                return q
+    return None
 
 
 def _skill_review():
@@ -3328,13 +3633,22 @@ def _revision(agente, brain, wid):
     return None
 
 
-def responder(agente, id, texto, canal=NAV, tab=NAV):
+def responder(agente, id, texto, canal=NAV, tab=NAV, origen_conv=None):
     """Tu respuesta a lo que preguntó una skill en el chat: va por la capa de control al mismo motor
     (un mensaje más de la conversación) y la pregunta queda contestada en el registro. H4-a: `tab` es la pestaña donde
     la viste (una de sus sesiones): la pregunta se busca en SU registro y en la de SU motor (lo mismo que enseña su
     foto) y la respuesta va a SU conversación, nunca a la de siempre. Lo que pide una skill y el buzón son de la de
-    siempre (las skills corren ahí)."""
+    siempre (las skills corren ahí). C1: con `origen_conv` (lo que pide un encargo, desde su tarjeta), a la
+    conversación de ese encargo y solo ahí (su canal: la de trabajo del Compañero); sin origen identificable, 409
+    sin_origen y nada sale. En cada canal fijo, lo que pide SU ejecución y SU buzón. Hallazgo 4: en la conversación
+    que solo hace encargos, la pregunta se busca en CADA encargo abierto y tu respuesta lleva el id de su dueño
+    (_envio_de_respuesta): sale con SU nivel y, al salir, solo él deja de esperarte (_skills_al_mandar)."""
     from arquitectura import registro
+    if origen_conv is not None:
+        destino = _destino(origen_conv, agente, canal)
+        if isinstance(destino, dict):
+            return destino                      # 409 sin_origen: nada sale
+        tab, canal = destino, NAV
     tab = _t(tab, canal)
     p = pestana(agente) if tab == NAV else pestana(agente, tab=tab)
     if not p:
@@ -3342,10 +3656,14 @@ def responder(agente, id, texto, canal=NAV, tab=NAV):
     brain, _bt, wid = p
     eventos = registro.leer(brain, wid)[0]
     q = _pregunta_de(registro.estado(eventos))
-    if tab == NAV and (not q or q["id"] != id):
-        # lo que pide la skill que corre, o lo que el agente dejó en el buzón de su cerebro (agente-interfaz)
-        q = _pide_como_pregunta(agente, _ejecuciones(agente, canal), eventos) \
-            or _del_buzon(brain, wid, eventos, canal=canal)
+    fijo = tab in CANAL
+    solo = fijo and _solo_encargos(tab)
+    if fijo and (not q or q["id"] != id):
+        # lo que pide la skill (o el encargo) que corre en ESA conversación, o lo que el agente dejó en el buzón de su
+        # cerebro para ella (agente-interfaz)
+        ejecuciones = _ejecuciones(agente, tab)
+        q = (_pide_de_cada_una(agente, ejecuciones, eventos, id) if solo
+             else _pide_como_pregunta(agente, ejecuciones, eventos)) or _del_buzon(brain, wid, eventos, canal=tab)
     if not q or q["id"] != id:
         s = _ses(agente, tab)                   # B14/B15: la pregunta propia de su motor
         q = s.pregunta_motor if s is not None else None
@@ -3354,15 +3672,19 @@ def responder(agente, id, texto, canal=NAV, tab=NAV):
     texto = " ".join((texto or "").split())
     # sin el candado global: mandar puede abrir su motor (el id fijo evita que salga dos veces)
     t = "Respuesta a «%s»: %s" % (q["pregunta"][:120], texto)
-    r = mandar(agente, t, "rq-" + id[-12:]) if tab == NAV else mandar(agente, t, "rq-" + id[-12:], tab=tab)
+    dueno = q.get("ejecucion") if solo else None
+    cid = _envio_de_respuesta({"id": dueno, "pestana": tab}, id) if dueno else "rq-" + id[-12:]
+    r = mandar(agente, t, cid) if tab == NAV else mandar(agente, t, cid, tab=tab)
     if r.get("ok") and not r.get("repetido"):
         s = _ses(agente, tab)
         if s is not None:
             _al_registro(s, registro.RESPUESTA, {"id": id, "respuesta": texto})
         # skills-cierre (Fix 2): contestada, la skill sigue corriendo (aunque tu respuesta espere en la cola): antes
-        # se quedaba en «te espera» 5-10 s de más
+        # se quedaba en «te espera» 5-10 s de más. C1: las de ESA conversación (cada canal fijo, las suyas). Hallazgo
+        # 4: en la que solo hace encargos, solo el dueño y al salir tu respuesta (no antes: si espera tras otro
+        # encargo, su tarjeta sigue en «espera su turno» y no se da por terminada con su turno de antes)
         P = _pasos()
-        for e in (_abiertas(brain) if tab == NAV else ()):
+        for e in (_abiertas(brain, canal=tab) if fijo and not solo else ()):
             if e.get("estado") == "pide":
                 try:
                     P.actualizar(e["id"], P.contestada, brain)
@@ -3402,9 +3724,10 @@ def hacer_ahora(agente):
 
 
 def _ejecuciones(agente, canal=NAV):
+    canal = _canal(canal)                       # C0: un canal desconocido es un error (no la lista del CLI)
     try:
         d = _LW().datos_ejecuciones(agente) or {}
-        return [e for e in d.get("ejecuciones") or [] if e.get("pestana") == _canal(canal)]
+        return [e for e in d.get("ejecuciones") or [] if e.get("pestana") == canal]
     except Exception:
         return []
 
@@ -3426,6 +3749,8 @@ def vivo(v="", e="", espera=0, act="", canal=NAV):
     cambia la foto de algún agente, o a los `espera` s. Con `canal` «escritorio», el del monito: las fotos de las
     conversaciones del escritorio (la misma forma)."""
     canal = _canal(canal)
+    if canal not in (NAV, ESC):                 # la de trabajo del Compañero no tiene long-poll: va en sus encargos
+        raise CanalDesconocido(canal)
     try:
         espera = max(0.0, min(25.0, float(espera or 0)))
     except (TypeError, ValueError):
@@ -3613,9 +3938,13 @@ def _en_orden(evs):
 def conversacion(agente, slug=NAV, v="", canal=NAV):
     """La conversación de la página (la forma de /api/conversacion): su historial por
     eventos, con lo de la terminal que llegó por el registro y, al final, el turno en curso. Con `canal` (o `slug`)
-    «escritorio», la del monito (_conversacion_escritorio)."""
-    if _canal(canal) == ESC or slug == ESC:
-        return _conversacion_escritorio(agente, v)
+    de un canal oculto, la de ese canal: «escritorio», la del monito; «escritorio-trabajo», la de su trabajo
+    (_conversacion_escritorio)."""
+    canal = _canal(canal)
+    if canal == NAV and slug in CANAL and slug != NAV:
+        canal = slug
+    if de_canal(canal, "oculta"):
+        return _conversacion_escritorio(agente, v, canal)
     import historial_eventos as HE
     LW = _LW()
     if slug and slug != NAV:
@@ -3653,31 +3982,45 @@ def conversacion(agente, slug=NAV, v="", canal=NAV):
     return LW.con_version(agente, NAV, d, v)
 
 
-def _conversacion_escritorio(agente, v=""):
-    """modo escritorio · la conversación del monito: su historial (aparte del de la página), limpio y con sus tarjetas
-    de archivo, como la de la página. Sin lo de su terminal (no tiene) ni las líneas de sesiones."""
+def _con_id(t, e):
+    """Compañero · cada turno con su id (el de su evento en el historial) y el id con que la burbuja mandó el mensaje
+    (`envio_id`: el `cid` de /api/v2/mandar; en lo del agente, el del mensaje que contesta). Así la burbuja empata lo
+    que ya pintó con lo que trae el historial sin comparar textos (1-dic: la causa de los mensajes repetidos)."""
+    if e.get("id"):
+        t["id"] = str(e["id"])
+    if t.get("rol") in ("yo", "agente") and e.get("envio_id"):
+        t["envio_id"] = str(e["envio_id"])      # (en lo del agente: el del mensaje que contesta)
+    return t
+
+
+def _conversacion_escritorio(agente, v="", canal=ESC):
+    """modo escritorio · la conversación del monito (o, con `canal`, la de su trabajo): su historial (aparte del del
+    CLI), limpio y con sus tarjetas de archivo, como la de la página. Sin lo de su terminal (no tiene) ni las líneas de
+    sesiones."""
     import historial_eventos as HE
     LW = _LW()
-    p = pestana(agente, canal=ESC)
-    s = _ses(agente, ESC)
+    canal = _canal(canal)
+    p = pestana(agente, canal=canal)
+    s = _ses(agente, canal)
     if not p:
-        return {"soporta": True, "fuente": "nucleo", "motor": s.motor if s else motor_de(agente), "vivo": False,
-                "total": 0, "turnos": [], "motores": [], "canal": ESC}
+        return {"soporta": True, "fuente": "nucleo", "motor": s.motor if s else motor_de(agente, None, canal),
+                "vivo": False, "total": 0, "turnos": [], "motores": [], "canal": canal}
     brain = p[0]
-    evs = _en_orden(_leer_historial(brain, ESC))
-    ruta = _ruta_historial(brain, ESC)
+    evs = _en_orden(_leer_historial(brain, canal))
+    ruta = _ruta_historial(brain, canal)
     base = HE.antes_de(ruta) if os.path.exists(ruta) else 0
     turnos, motores = [], []
     for m, es, _contado, fallido in LW._tramos(evs):
         if fallido:
             continue
         motores.append({"i": base + len(turnos), "motor": str(m or "")[:30]})
-        turnos += [_para_pintar(dict(LW._turno(e), motor=str(e.get("motor") or m or "")[:30] or None), e, brain)
-                   for e in es]
+        turnos += [_con_id(_para_pintar(dict(LW._turno(e), motor=str(e.get("motor") or m or "")[:30] or None), e,
+                                        brain), e) for e in es]
     ventana = turnos[-LW.MAX_TURNOS:]
-    d = {"soporta": True, "fuente": "nucleo", "motor": s.motor if s else motor_de(agente, brain),
-         "vivo": bool(s and s.con), "total": base + len(turnos), "turnos": ventana, "motores": motores, "canal": ESC}
-    return LW.con_version(agente, ESC, d, v)
+    d = {"soporta": True, "fuente": "nucleo", "motor": s.motor if s else motor_de(agente, brain, canal),
+         "vivo": bool(s and s.con), "total": base + len(turnos), "turnos": ventana, "motores": motores, "canal": canal,
+         "origen_conv": origen_de_conversacion(agente, canal, p[2])}     # C1: el origen de sus tarjetas
+    return LW.con_version(agente, canal, d, v)
 
 
 def _conversacion_tab(agente, slug, v=""):
@@ -3726,13 +4069,14 @@ def _conversacion_tab(agente, slug, v=""):
 
 def mandar(agente, texto, cid="", reintento="", canal=NAV, contexto=None, tab=NAV):
     """Tu mensaje a la conversación de la página (o, con `canal` «escritorio», a la del monito, con lo que tenías
-    enfrente en `contexto`: D3-a)."""
+    enfrente en `contexto`: D3-a; con «escritorio-trabajo», a la de su trabajo: un encargo)."""
     texto = (texto or "").strip()
     if not texto:
         return {"ok": False, "status": 400, "error": "localhost.err.formato"}
     cid = cid or "c" + secrets.token_hex(6)
-    if _t(tab, canal) == ESC:
-        return _mandar_escritorio(agente, texto, cid, reintento, contexto)
+    t = _t(tab, canal)
+    if t in COMPANERO:
+        return _mandar_companero(agente, texto, cid, reintento, contexto, t)
     if _tab(tab) != NAV:                        # H4-a: a la conversación de esa pestaña
         s = sesion(agente, tab=tab)
         if s is None:
@@ -3746,23 +4090,24 @@ def mandar(agente, texto, cid="", reintento="", canal=NAV, contexto=None, tab=NA
     return s.mandar(texto, cid, reintento=reintento) if reintento else s.mandar(texto, cid)
 
 
-def _mandar_escritorio(agente, texto, cid, reintento="", contexto=None):
+def _mandar_companero(agente, texto, cid, reintento="", contexto=None, canal=ESC):
+    """A una conversación del Compañero (su plática o su trabajo), con el motor de SU canal (C2)."""
     with _LOCK:
-        s = sesion(agente, crear=True, canal=ESC)
+        s = sesion(agente, crear=True, canal=canal)
         if s is None:
             return {"ok": False, "status": 404, "error": "localhost.err.pestana"}
-        viejo = _al_motor_de_la_pagina(s)
+        viejo = _al_motor_del_canal(s)
     _cerrar_con(viejo)
-    if not manos_para(s.motor) and manos_mcp():
+    if not de_canal(canal, "manos") or (not manos_para(s.motor) and manos_mcp()):
         contexto = None                 # su motor actúa sin preguntar: lo de tu pantalla no le llega (sin_manos_de)
     return s.mandar(texto, cid, reintento=reintento, frente=frente_de(contexto))
 
 
-def _al_motor_de_la_pagina(s):
-    """modo escritorio · el monito habla con el motor del agente (el que elegiste en la página): si lo cambiaste desde
-    que se abrió su conversación, y está libre, sigue con el nuevo (lo hablado está en su historial). Con el candado
-    global. → el conector de antes, para cerrarlo fuera del candado, o None."""
-    m = motor_de(s.agente, s.brain)
+def _al_motor_del_canal(s):
+    """C2 · cada canal habla con SU motor (motor_de con su canal: el del Compañero lo comparten su plática y su
+    trabajo): si cambió desde que se abrió su conversación, y está libre, sigue con el nuevo (lo hablado está en su
+    historial, que se queda). Con el candado global. → el conector de antes, para cerrarlo fuera del candado, o None."""
+    m = motor_de(s.agente, s.brain, s.canal)
     if not m or m == s.motor or s.ocupado or s.turno_pendiente or s.cola \
             or (s.con is not None and s.con.estado() not in ("listo", "cerrado")):
         return None
@@ -3811,94 +4156,9 @@ def frente_de(contexto):
     return {"linea": linea, "resumen": resumen}
 
 
-# ── modo escritorio · «Seguir en la página» ─────────────────────────────────
-#: Cuánto del hilo del escritorio se lleva: sus últimos turnos desde la última vez, cada uno recortado, y el total.
-SEGUIR_TURNOS, SEGUIR_TURNO_MAX, SEGUIR_MAX = 10, 500, 4000
-#: Lo que se llevó y todavía no le llegó a su motor en la página caduca a los 7 días.
-SEGUIR_VIGENTE_S = 7 * 24 * 3600
-#: Lo de la terminal que se cuela en el hilo (el cierre 🧠 del cerebro, el menú de archivo): no viaja.
-_RUIDO = re.compile(r"^\s*(?:🧠|📄|\d\s*[—–-]\s*(?:abrir|revelar|seguir)\b|`{3})", re.I)
-
-
-def _hilo_del_escritorio(brain, evs):
-    """Los turnos del escritorio desde la última vez que se llevaron a la página, limpios y recortados."""
-    from arquitectura import modo_chat
-    i0 = 1 + max([i for i, e in enumerate(evs) if e.get("rol") == "sistema" and e.get("tipo") == "a_la_pagina"],
-                 default=-1)
-    out = []
-    for e in evs[i0:]:
-        if e.get("rol") not in ("yo", "agente"):
-            continue
-        texto = modo_chat.limpiar(e.get("texto") or "", brain)[0] if e.get("rol") == "agente" else e.get("texto") or ""
-        texto = " ".join(" ".join(ln.split()) for ln in texto.splitlines() if ln.strip() and not _RUIDO.match(ln))
-        if texto:
-            out.append((e["rol"], texto if len(texto) <= SEGUIR_TURNO_MAX else texto[:SEGUIR_TURNO_MAX - 1] + "…"))
-    return out[-SEGUIR_TURNOS:]
-
-
-def seguir_en_la_pagina(agente):
-    """modo escritorio · «Seguir en la página»: el hilo del escritorio pasa a la conversación de la página, sin IA y sin
-    mandarle nada a su motor todavía (lo más simple que no se pierde):
-      · lo último que hablaron (desde la última vez que lo pasaste), cada turno recortado, queda en las preferencias del
-        agente y le llega UNA vez a su motor con tu próximo mensaje en la página, como la nota de la maleta;
-      · la conversación de la página enseña una línea «Escritorio» (la de las sesiones: pagina_sesiones), así ves que
-        llegó;
-      · en la del escritorio queda la marca de hasta dónde se llevó (la próxima vez solo va lo nuevo).
-    Abrir la página en ese agente lo hace quien llama (el monito). → {ok, turnos}: 0 si no había nada nuevo."""
-    from localhost_web import _ev_sistema
-    pe = pestana(agente, canal=ESC)
-    if not pe:
-        return {"ok": True, "turnos": 0}
-    brain = pe[0]
-    hilo = _hilo_del_escritorio(brain, _leer_historial(brain, ESC))
-    if not hilo:
-        return {"ok": True, "turnos": 0}
-    s = _ses(agente, ESC)
-    motor = (s.motor if s else "") or motor_de(agente, brain)
-    cuerpo = "\n".join("%s: %s" % ("El socio" if rol == "yo" else "Tú", t) for rol, t in hilo)
-    with _LOCK:
-        p = prefs(agente)
-        antes = p.get("del_escritorio") if isinstance(p.get("del_escritorio"), dict) else None
-        if antes and time.time() - float(antes.get("t") or 0) < SEGUIR_VIGENTE_S:
-            cuerpo = (str(antes.get("cuerpo") or "") + "\n" + cuerpo).strip()
-        if len(cuerpo) > SEGUIR_MAX:
-            cuerpo = "…" + cuerpo[-(SEGUIR_MAX - 1):]
-        p["del_escritorio"] = {"cuerpo": cuerpo, "t": time.time(), "n": len(hilo)}
-        _guardar_prefs(agente, p)
-    tuyos = [t for rol, t in hilo if rol == "yo"]
-    tema = (tuyos or [hilo[0][1]])[0]
-    tema = tema[:120] + ("…" if len(tema) > 120 else "")
-    # la línea de la página («Terminó en <motor> · «Escritorio»: …»): de qué era, y que sigue aquí
-    linea = "«%s»%s; sigue aquí" % (tema, " y %d mensajes más" % (len(tuyos) - 1) if len(tuyos) > 1 else "")
-    pn = pestana(agente, crear=True)
-    if pn:
-        _al_historial(pn[0], [{"id": "esc-%s" % secrets.token_hex(6), "rol": "sistema", "tipo": "sesion",
-                               "texto": linea,
-                               "motor": "", "sesion": pe[2], "nombre": "Escritorio", "sesion_motor": motor,
-                               "t": time.time(), "ts": _iso(time.time())}])
-    _al_historial(brain, [_ev_sistema("a_la_pagina", motor, n=len(hilo))], canal=ESC)
-    _avisar()
-    return {"ok": True, "turnos": len(hilo)}
-
-
-def _nota_del_escritorio(agente):
-    """(nota, marcar): lo que pasaste del escritorio a la página («Seguir en la página»), para tu próximo mensaje en la
-    página, o ('', None). `marcar()` lo da por entregado (solo ese: uno que llegó mientras tanto, se queda)."""
-    if SOLO_LEER:
-        return "", None
-    d = prefs(agente).get("del_escritorio")
-    if not isinstance(d, dict) or not d.get("cuerpo") or time.time() - float(d.get("t") or 0) > SEGUIR_VIGENTE_S:
-        return "", None
-    nota = ("[Workspace · del escritorio] El socio siguió aquí lo que hablaron en Workspace Compañero, su app de escritorio (su otra "
-            "conversación contigo). Lo último, para que sigas el hilo sin volver a preguntar:\n%s" % d["cuerpo"])
-
-    def marcar():
-        with _LOCK:
-            p = prefs(agente)
-            if isinstance(p.get("del_escritorio"), dict) and p["del_escritorio"].get("t") == d.get("t"):
-                p.pop("del_escritorio")
-                _guardar_prefs(agente, p)
-    return nota, marcar
+# ── plan v3: el Compañero es un sistema de conversaciones aparte ────────────
+#: «Seguir en la página» (llevar el hilo del Compañero a la conversación del CLI, prefs["del_escritorio"]) se quitó:
+#: nada del Compañero entra a la del CLI. Un `del_escritorio` que quedó en las preferencias de antes ya no se lee.
 
 
 def _quitar_permiso(s, id):
@@ -3926,7 +4186,14 @@ def licencia_de(con, brain):
         return None
 
 
-def permiso(agente, id, decision, canal=NAV, tab=NAV):
+def permiso(agente, id, decision, canal=NAV, tab=NAV, origen_conv=None):
+    """Tu decisión sobre un permiso de esa conversación. C1: con `origen_conv` (el permiso que pide un encargo, desde
+    su tarjeta), el de la conversación de ese encargo y solo ese; sin origen identificable, 409 sin_origen."""
+    if origen_conv is not None:
+        destino = _destino(origen_conv, agente, canal)
+        if isinstance(destino, dict):
+            return destino                      # 409 sin_origen: nada sale
+        tab, canal = destino, NAV
     with _LOCK:
         s = _ses(agente, _t(tab, canal))
     if s is None:
@@ -3972,8 +4239,9 @@ def permiso_despues(agente, ids, decision):
 def _pausar_al_parar(s):
     """skills-cierre · Parar: la skill que corría (arrancando o corriendo, ya con su instrucción enviada) se pausa en
     ese momento con motivo «parado» (su motor puede tardar en cerrar el turno, o no tener conector aquí). Si su motor
-    sigue reportando, la retoma; al cerrar su turno parado vuelve a pausarse."""
-    if s is None or SOLO_LEER or s.tab != NAV:
+    sigue reportando, la retoma; al cerrar su turno parado vuelve a pausarse. C1 (F3): solo en la del CLI; parar un
+    encargo del Compañero lo cierra encargos.accion («parado»)."""
+    if s is None or SOLO_LEER or s.tab != NAV:    # C1 (F3): solo la del CLI («todas» en su registro)
         return
     P = _pasos()
     with _LOCK:
@@ -4020,11 +4288,15 @@ def quitar(agente, cid, canal=NAV, tab=NAV):
         return {"ok": True}
 
 
-def cambiar_motor(agente, motor, tab=NAV):
+def cambiar_motor(agente, motor, tab=NAV, canal=NAV):
     """Sigue la MISMA conversación de la página con otro motor (lo hablado viaja en su
     historial; el motor nuevo abre con su maleta). Si el de antes se estaba abriendo (o no contestaba), se suelta:
     no se espera a que abra. H4-a: una sesión de otra pestaña es de su motor: cambiarlo abre una pestaña nueva que
-    sigue con la nota de contexto (tab_otro_motor)."""
+    sigue con la nota de contexto (tab_otro_motor). C2: con `canal` del Compañero, el SUYO (_cambiar_motor_companero):
+    el del CLI no cambia, ni al revés."""
+    canal = _canal(canal)
+    if canal != NAV:
+        return _cambiar_motor_companero(agente, motor)
     if _tab(tab) != NAV:
         return tab_otro_motor(agente, tab, motor)
     with _LOCK:
@@ -4053,11 +4325,58 @@ def cambiar_motor(agente, motor, tab=NAV):
     return {"ok": True, "estado": "listo"}
 
 
-def ajustes(agente, motor=None):
+def _a_otro_motor(s, motor):
+    """Con el candado global: la sesión `s` sigue con `motor` (su conector se suelta; su evento «motor» va al historial
+    de SU canal, que se queda entero). → el conector de antes, para cerrarlo fuera del candado."""
+    de = s.motor
+    viejo = s.soltar()
+    s.motor, s.solo_mirar, s.error, s.por_arreglar = motor, "", None, None
+    s.solo_mirar = solo_mirar_de(motor, s._nombre())
+    if de != motor:
+        from localhost_web import _ev_sistema
+        _al_historial(s.brain, [_ev_sistema("motor", motor)], canal=s.canal)
+    s.cambio = {"motor": motor, "de": de, "paso": "listo", "t": time.time()}
+    return viejo
+
+
+def _cambiar_motor_companero(agente, motor):
+    """C2 · el motor del Compañero (prefs["motor_escritorio"], por agente): lo comparten su plática y su conversación de
+    trabajo. 409 «trabajando» si su plática está a medio turno; su trabajo, si está haciendo un encargo, sigue con el de
+    antes y toma el nuevo al quedar libre (_al_motor_del_canal). La conversación del CLI no se toca."""
+    with _LOCK:
+        s = sesion(agente, crear=True, canal=ESC)
+        if s is None:
+            return {"ok": False, "status": 404, "error": "localhost.err.pestana"}
+        if s.con is not None and (s.turno_pendiente or s.con.estado() in ("trabajando", "esperando_permiso")):
+            return {"ok": False, "status": 409, "error": "localhost.err.trabajando", "datos": {}}
+        p = prefs(agente)
+        p[CANAL[ESC]["motor"]] = motor
+        _guardar_prefs(agente, p)
+        viejos = [_a_otro_motor(s, motor)]
+        t = _ses(agente, canal=ESC_TRABAJO)
+        if t is not None and not (t.ocupado or t.turno_pendiente or t.cola) \
+                and (t.con is None or t.con.estado() in ("listo", "cerrado")):
+            viejos.append(_a_otro_motor(t, motor))
+        _avisar()
+    for viejo in viejos:
+        _cerrar_con(viejo)
+    return {"ok": True, "estado": "listo", "motor": motor, "canal": ESC}
+
+
+def _de_su_motor(agente, canal):
+    """Las sesiones que comparten el motor (y el modelo) de `canal` (los canales con su misma llave en el registro): la
+    del CLI, o las dos del Compañero."""
+    llave = de_canal(canal, "motor")
+    familia = [c for c, d in CANAL.items() if d["motor"] == llave]
+    return [x for x in (_ses(agente, canal=c) for c in familia) if x is not None]
+
+
+def ajustes(agente, motor=None, canal=NAV):
     """Lo que la capa de control sabe cambiar de su motor (hoy: el modelo de Claude Code,
-    por corrida) y lo elegido: la forma de foto.ajustes de antes."""
-    motor = motor or motor_de(agente)
-    elegido = (prefs(agente).get("modelo") or {}).get(motor)
+    por corrida) y lo elegido: la forma de foto.ajustes de antes. C2: el modelo es por motor y por canal (el del
+    Compañero, aparte del del CLI)."""
+    motor = motor or motor_de(agente, None, canal)
+    elegido = (prefs(agente).get(de_canal(canal, "modelo")) or {}).get(motor)
     valores = {}
     if elegido:
         t = dict(MODELOS.get(motor, ())).get(elegido, elegido)
@@ -4067,23 +4386,28 @@ def ajustes(agente, motor=None):
                        "opciones": [{"v": v, "t": t} for v, t in MODELOS[motor]]}] if motor in MODELOS else []}
 
 
-def ajuste(agente, ajuste, valor):
+def ajuste(agente, ajuste, valor, canal=NAV):
+    """El modelo de su motor (C2: el de `canal`; el del Compañero lo comparten su plática y su trabajo). 409
+    «trabajando» si su conversación (la del CLI, o la plática del Compañero) no está libre."""
+    canal = _canal(canal)
+    principal = de_canal(canal, "principal")
     with _LOCK:
-        motor = motor_de(agente)
+        motor = motor_de(agente, None, canal)
         if ajuste != "modelo" or valor not in dict(MODELOS.get(motor, ())):
             return {"ok": False, "status": 409, "error": "localhost.err.v2_sin_ajuste"}
-        s = _SES.get(agente)
+        s = _ses(agente, canal=principal)
         if s and s.con is not None and s.con.estado() != "listo":
             return {"ok": False, "status": 409, "error": "localhost.err.trabajando", "datos": {}}
         p = prefs(agente)
-        p.setdefault("modelo", {})[motor] = valor
+        p.setdefault(de_canal(canal, "modelo"), {})[motor] = valor
         _guardar_prefs(agente, p)
-        viejo = s.soltar() if s else None       # la próxima corrida ya va con el modelo nuevo
-        e = _ses(agente, ESC)                   # la del monito también, si está libre
-        viejo_esc = e.soltar() if e and (e.con is None or e.con.estado() == "listo") else None
+        viejos = []                             # la próxima corrida ya va con el modelo nuevo (las libres)
+        for x in _de_su_motor(agente, canal):
+            if x is s or x.con is None or x.con.estado() == "listo":
+                viejos.append(x.soltar())
         _avisar()
-    _cerrar_con(viejo)
-    _cerrar_con(viejo_esc)
+    for viejo in viejos:
+        _cerrar_con(viejo)
     return {"ok": True, "via": "control", "confirmado": True}
 
 
@@ -4122,13 +4446,36 @@ def _enfocar_panel(reg):
     return {"estado": "enfocada" if ok else "ya", "donde": donde}
 
 
-def ir_a_la_terminal(agente, enfocar=False, tab=NAV):
+def _terminal_del_companero(agente, canal):
+    """Plan v3 · «Ir a la terminal» desde el Compañero: la terminal abierta de SU conversación (la que tiene su número),
+    si está en un panel de herdr (se enfoca) o en una ventana (Windows: se dice cuál). No abre ninguna, no crea su
+    pestaña y no toca la conversación del CLI (ni la suelta, ni la abre en su terminal). → lo de ir_a_la_terminal, o
+    409 «localhost.err.terminal_companero» si no hay una abierta."""
+    import aviso_panel
+    p = pestana(agente, canal=canal)
+    if p:
+        _brain, bt, wid = p
+        reg = aviso_panel.panel_de("%s--%s" % (agente, wid))
+        if _panel_vivo(reg):
+            try:
+                return dict({"ok": True}, **_enfocar_panel(reg))
+            except Exception:
+                return {"ok": True, "estado": "ya", "donde": {"panel": reg["panel"]}}
+        if _LW()._ventana_viva(agente, wid):
+            return {"ok": True, "estado": "ya", "donde": {"ventana": str(bt.get("name") or "").strip()[:60]}}
+    return {"ok": False, "status": 409, "error": "localhost.err.terminal_companero"}
+
+
+def ir_a_la_terminal(agente, enfocar=False, tab=NAV, canal=NAV):
     """«Ir a la terminal»: si su panel está abierto, se enfoca en herdr (su espacio y su pestaña) y se dice dónde
     está; si no, se abre en herdr con el lanzador de siempre (`dispatch --open`); en Windows, en una ventana nueva de
     la terminal (localhost_web._abrir_ventana: `donde` = {"ventana"}). Nada se teclea. `enfocar` (B06,
     la confianza de Codex: la persona tiene que verlo para escribir /hooks): el panel recién abierto también se enfoca.
-    `tab` (H4-a): la de esa pestaña (su sesión, con su motor)."""
+    `tab` (H4-a): la de esa pestaña (su sesión, con su motor). Plan v3: con `canal` del Compañero, la terminal de SU
+    conversación (_terminal_del_companero); nunca la del CLI."""
     import aviso_panel
+    if _canal(canal) != NAV:
+        return _terminal_del_companero(agente, _canal(canal))
     LW = _LW()
     tab = _tab(tab)
     p = pestana(agente, crear=True) if tab == NAV else pestana(agente, tab=tab)
@@ -4920,7 +5267,7 @@ def ajustes_claude_escritorio(brain):
     return {"permissions": perm}
 
 
-def opciones_kiro(brain, canal=NAV):
+def opciones_kiro(brain, canal=NAV, estricto=None):
     """{"meta_sesion"?}: el agente de la página de Kiro (cierre de la auditoría, 19-nov). Por ACP Kiro no corre los
     avisos de Workspace, y el de antes de cada herramienta es el que niega leer llaves y secretos: la página abre su
     sesión con el agente `workspace-pagina` de la carpeta (memoria_mcp.preparar_kiro_pagina: el de la terminal sin
@@ -4932,8 +5279,8 @@ def opciones_kiro(brain, canal=NAV):
             return {}
         import memoria_mcp
         from engines import _ui
-        if _canal(canal) == ESC:
-            # modo escritorio: su agente del monito, que pregunta antes de escribir (con cualquier nivel)
+        if de_canal(canal, "estricto") if estricto is None else estricto:
+            # modo escritorio (y, 1-dic, la de trabajo del Compañero): su agente del monito, que pregunta antes de escribir
             hecho = memoria_mcp.preparar_kiro_pagina(brain, autonomia="ask", nombre=memoria_mcp.KIRO_AGENTE_ESCRITORIO)
             nombre = memoria_mcp.KIRO_AGENTE_ESCRITORIO
         else:
@@ -5006,7 +5353,14 @@ def que_en_su_carpeta(que, brain):
     «en tu carpeta» de un archivo en /tmp, con solo su nombre o sin nombre. None si no viene."""
     if not isinstance(que, dict) or not que.get("clase"):
         return None
-    out = {"clase": str(que["clase"])[:20], "comando": str(que.get("comando") or "")[:500], "ruta": "", "fuera": None}
+    from control.base import TOPE_DATO
+    out = {"clase": str(que["clase"])[:20], "comando": str(que.get("comando") or "")[:TOPE_DATO], "ruta": "",
+           "fuera": None}
+    # permisos claros (1-dic): lo que enseña su ficha del Compañero, entero hasta el tope, y cuánto más traía
+    if que.get("dato"):
+        out["dato"] = str(que["dato"])[:TOPE_DATO]
+    if isinstance(que.get("resto"), int) and que["resto"] > 0:
+        out["resto"] = que["resto"]
     ruta = str(que.get("ruta") or "").strip()
     if not ruta:
         return out
@@ -5075,6 +5429,10 @@ def permisos():
                     "pregunta": not por_que, "no_pregunta": por_que, "fijado": fijado,
                     # Fable v2: ¿Workspace acota el turno de sus encargos a su nivel propio? (la tarjeta lo dice)
                     "motor_nombre": _nombre_motor(motor), "encargo_acotado": _E().acotable(motor)})
+        # C2 · el del Compañero (sus encargos corren con ÉL: la tarjeta del encargo lo dice con datos de Workspace)
+        mc = motor_de(agente, brain, ESC_TRABAJO)
+        out[-1].update({"motor_escritorio": mc, "motor_escritorio_nombre": _nombre_motor(mc),
+                        "encargo_acotado_escritorio": _E().acotable(mc)})
     return out
 
 
@@ -5145,7 +5503,8 @@ def info():
         niveles = permisos()
     except Exception:
         niveles = []
-    return {"canales": list(CANALES), "version": version, "sin_preguntar": sin_preguntar, "paquete": _paquete(), "permisos": niveles}
+    # C1: `origen_conv`: esta página sabe de dónde es cada entregable (el puente lo manda con sus tarjetas)
+    return {"canales": list(CANALES), "origen_conv": True, "version": version, "sin_preguntar": sin_preguntar, "paquete": _paquete(), "permisos": niveles}
 
 
 #: El ajuste de la arquitectura nueva (settings.py): el paquete por sesión al abrir cada motor.

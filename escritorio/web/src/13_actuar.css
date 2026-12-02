@@ -8,7 +8,7 @@
 .wsma-op:hover{background:#2a2a30;color:var(--tx)}
 .wsma-op.on{background:var(--tx);color:var(--bg,#151518);border-color:var(--tx)}
 .wsma-pastilla{display:flex;align-items:center;gap:8px;padding:5px 6px 5px 13px;border-radius:999px;background:var(--card);
-  border:1px solid var(--line);font:500 12.5px/1.4 var(--sans);color:var(--tx2);animation:wsmm-pop .36s cubic-bezier(.2,.9,.25,1.15) both}
+  border:1px solid var(--line);font:500 12.5px/1.4 var(--sans);color:var(--tx2);animation:wsmm-pop var(--wsm-entra-chica,200ms) var(--wsm-resorte,ease-out) both}
 .wsma-pastilla .chip{padding:3px 10px;font-size:12px}
-.wsma-pastilla.sale{animation:wsmm-sale .24s steps(5) forwards}
+.wsma-pastilla.sale{animation:wsmm-sale var(--wsm-sale-chica,140ms) var(--wsm-cae,ease-in) forwards}
 @media (prefers-reduced-motion:reduce){.wsma-pastilla{animation:none}}

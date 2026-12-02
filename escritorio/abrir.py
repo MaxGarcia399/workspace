@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 """WORKSPACE · escritorio/abrir — compila Workspace Compañero (la app de escritorio, Swift) y la abre en la esquina.
-Solo Mac, por ahora. («monito» es el personaje que ves en pantalla; la app se llama Workspace Compañero.)
+En Windows, todo esto va a su cáscara (escritorio/win/abrir_win.py: Python y el WebView2 del sistema, sin compilar
+nada; Ctrl+Alt+Espacio en vez de ⌥ Espacio). («monito» es el personaje que ves en pantalla; la app se llama Workspace
+Compañero.)
 
     python3 escritorio/abrir.py              compila si hace falta y abre el monito (⌥ Espacio para llamarlo)
     python3 escritorio/abrir.py cerrar       cierra el monito
     python3 escritorio/abrir.py compilar     solo compila (para ver errores)
-    python3 escritorio/abrir.py estado       qué app del monito hay y si su firma conserva los permisos
+    python3 escritorio/abrir.py mostrar      su bolita a la vista (si no está abierto, lo abre)
+    python3 escritorio/abrir.py ocultar      su bolita escondida (sigue abierto: ⌥ Espacio la trae)
+    python3 escritorio/abrir.py estado       visible, oculto o apagado; y qué app del monito hay y si su firma
+                                             conserva los permisos
     python3 escritorio/abrir.py --primer-plano   abre y se queda en esta terminal (Ctrl+C lo cierra)
     python3 escritorio/abrir.py --demo       el monito te enseña cómo señala: vuela a tres lugares de tu pantalla
     python3 escritorio/abrir.py --demo permisos   la tarjeta con la que pide un permiso de la Mac
@@ -37,6 +42,7 @@ if RAIZ not in sys.path:
     sys.path.insert(0, RAIZ)
 import paths  # noqa: E402
 from escritorio import firmar as F  # noqa: E402
+from escritorio import visible as V  # noqa: E402
 
 PAQUETE = os.path.join(AQUI, "mac")
 HTML = os.path.join(AQUI, "web", "monito.html")
@@ -81,6 +87,16 @@ def carpeta():
     return os.path.join(paths.state_dir(), "escritorio")
 
 
+def _windows():
+    """¿Windows? Ahí abrir, cerrar, estado, pid_abierto, mostrar y ocultar son de su cáscara (escritorio/win)."""
+    return os.name == "nt"
+
+
+def _win():
+    from escritorio.win import abrir_win
+    return abrir_win
+
+
 def ruta_pid():
     return os.path.join(carpeta(), "app.pid")
 
@@ -111,6 +127,8 @@ def _vivo(pid):
 
 def pid_abierto():
     """El pid del monito que ya corre, o 0."""
+    if _windows():
+        return _win().pid_abierto()
     try:
         with open(ruta_pid(), encoding="utf-8") as fh:
             pid = int(fh.read().strip() or 0)
@@ -190,13 +208,21 @@ VIEJA = ("La compilación de Workspace Compañero quedó más vieja que sus fuen
          "ves. Borra esa carpeta y vuelve a correr esto.")
 
 
-def compilar_en(build, sw, correr=subprocess.run, salida=sys.stdout, aviso=None, paquete=None):
+def banderas_swift(pantalla=False):
+    """Lo que se le suma a `swift build`. Las manos de pantalla de la app (ver, leer y señalar la pantalla, los
+    recorridos y la mano de tocar: Logica.swift · PantallaManos) son una bandera de compilación que solo pide
+    escritorio/probar_rama.py --pantalla en una copia de desarrollo; de fábrica (y siempre desde aquí), nada."""
+    return ["-Xswiftc", "-DPANTALLA_MANOS"] if pantalla else []
+
+
+def compilar_en(build, sw, correr=subprocess.run, salida=sys.stdout, aviso=None, paquete=None, pantalla=False):
     """`swift build -c release` de ESTA copia en `build` (una carpeta suya: scratch). Sin el manifiesto de otra copia;
     si tras compilar el programa sigue más viejo que sus fuentes, una vez más sin manifiesto; si aun así, no se abre.
+    `pantalla`: con las manos de pantalla (banderas_swift; solo probar_rama.py --pantalla, en su propia carpeta).
     → ruta del ejecutable, o None (y el error ya se dijo)."""
     paquete = paquete or PAQUETE
     os.makedirs(build, exist_ok=True)
-    base = [sw, "build", "-c", "release", "--package-path", paquete, "--scratch-path", build]
+    base = [sw, "build", "-c", "release", "--package-path", paquete, "--scratch-path", build] + banderas_swift(pantalla)
     limpiar_ajeno(build, paquete)
     if aviso:
         salida.write(aviso)
@@ -378,12 +404,12 @@ RECETA = "swift build -c release · 1"
 GUARDADAS = 3
 
 
-def huella_fuentes(paquete=None, plist=b""):
+def huella_fuentes(paquete=None, plist=b"", pantalla=False):
     """La huella de lo que decide el paquete: Sources/ (todo), Package.swift, Package.resolved y su Info.plist, por
     contenido (no por fecha ni por ruta: dos copias con el mismo Swift dan la misma). Lo demás (la burbuja, Python, las
-    pruebas, las reglas) cambia sin tocar la app."""
+    pruebas, las reglas) cambia sin tocar la app. Con las manos de pantalla (`pantalla`), otra receta: otro binario."""
     paquete = paquete or PAQUETE
-    h = hashlib.sha256(RECETA.encode("utf-8"))
+    h = hashlib.sha256((RECETA + (" · " + " ".join(banderas_swift(True)) if pantalla else "")).encode("utf-8"))
     h.update(b"Info.plist\0" + hashlib.sha256(plist).digest())
     # lo que la app pide al firmarse con Developer ID (el micrófono, Apple Events): si cambia, se firma de nuevo
     h.update(b"entitlements\0" + hashlib.sha256(_bytes(F.PERMISOS_APP) or b"").digest())
@@ -545,7 +571,7 @@ def _decir_firma(salida, hecha, bundle_id):
 
 
 def preparar(args, destino=None, build=None, sw=None, bundle_id=BUNDLE_ID, nombre=NOMBRE_APP, entorno=None,
-             correr=subprocess.run, salida=sys.stdout, aviso=None, paquete=None):
+             correr=subprocess.run, salida=sys.stdout, aviso=None, paquete=None, pantalla=False):
     """La app instalada de este canal (`destino`, una carpeta fija), al día con las fuentes de ESTA copia, sin
     cambiarle la identidad si no hace falta:
       · las mismas fuentes que la instalada → no compila ni toca el paquete (la misma firma);
@@ -553,12 +579,13 @@ def preparar(args, destino=None, build=None, sw=None, bundle_id=BUNDLE_ID, nombr
       · unas fuentes que ya se armaron antes (otra rama, de vuelta) → esa app ya firmada, sin compilar;
       · otras fuentes → compila en la carpeta de esta copia (`build`).
     Lo nuevo se arma APARTE y se cambia de un golpe. Sus opciones (args, entorno) van siempre al lado del paquete.
+    `pantalla`: con las manos de pantalla (solo escritorio/probar_rama.py --pantalla): otra huella y otro binario.
     → (app, qué pasó: igual | refirmada | guardada | nueva), o (None, "")."""
     app = destino or ruta_app()
     paquete = paquete or PAQUETE
     sw = sw or swift()
     plist = info_plist(bundle_id, nombre)
-    huella, swift_v = huella_fuentes(paquete, plist), version_swift(sw, correr)
+    huella, swift_v = huella_fuentes(paquete, plist, pantalla), version_swift(sw, correr)
     escribir_opciones(app, args, entorno)
     nueva = _aparte(app)
     shutil.rmtree(nueva, ignore_errors=True)
@@ -591,7 +618,7 @@ def preparar(args, destino=None, build=None, sw=None, bundle_id=BUNDLE_ID, nombr
             salida.write(SIN_SWIFT + "\n")
             return None, ""
         exe = compilar_en(build or scratch(os.path.dirname(os.path.abspath(app)), paquete), sw, correr=correr,
-                          salida=salida, aviso=aviso, paquete=paquete)
+                          salida=salida, aviso=aviso, paquete=paquete, pantalla=pantalla)
         if not exe:
             return None, ""
         hecha = {}
@@ -661,12 +688,38 @@ def esperar_pid(antes=0, tope=8.0):
     return 0
 
 
+#: A2 · MF-6 · la mano de tocar se prende solo a propósito, en una copia de desarrollo y para ESE arranque.
+SIN_TOCAR = ("La mano de tocar (--tocar) solo se prende en la copia de desarrollo, a propósito, mientras se prueba "
+             "contigo. Aquí la ignoro: tu Compañero abre como siempre.")
+TOCAR_ABIERTO = ("Tu Compañero ya está abierto. Para prender la mano de tocar ciérralo primero (python3 %s cerrar) y "
+                 "vuelve a abrirlo con --tocar." % os.path.abspath(__file__))
+
+
+def sin_tocar(args):
+    """`--tocar` (y su «ensayo») nunca se guarda al lado del paquete: vale para un arranque, por la línea de comando."""
+    out, saltar = [], False
+    for a in args:
+        if saltar:
+            saltar = False
+            if a == "ensayo":
+                continue
+        if a == "--tocar":
+            saltar = True
+            continue
+        out.append(a)
+    return out
+
+
 def abrir(primer_plano=False, extra=(), sw=None, popen=subprocess.Popen, salida=sys.stdout, correr=subprocess.run,
           al_abrir=()):
     """`extra`: argumentos que se guardan al lado del paquete (valen también si Ajustes la reabre). `al_abrir`: solo
-    para esta vez (el demo), por `open --args`: no se guardan."""
-    if sys.platform != "darwin":
-        salida.write(SIN_MAC + "\n")
+    para esta vez (el demo, la mano de tocar), por `open --args`: no se guardan. En Windows, su cáscara: lo pide el
+    socio (el botón del hub, `mostrar`), así que eso lo prende (`consentido`)."""
+    if _windows():
+        return _win().abrir(salida=salida, consentido=True)
+    extra = sin_tocar(extra)
+    if sys.platform != "darwin":                   # (ni Mac ni Windows: ahí no hay Compañero todavía)
+        salida.write(V.NO_DISPONIBLE + "\n")
         return 2
     sw = sw or swift()
     if not sw:
@@ -674,12 +727,18 @@ def abrir(primer_plano=False, extra=(), sw=None, popen=subprocess.Popen, salida=
         return 2
     pid = pid_abierto()
     if pid and not primer_plano:
-        salida.write("Tu monito ya está en la esquina. Llámalo con ⌥ Espacio.\n")
+        salida.write((TOCAR_ABIERTO if "--tocar" in al_abrir else "Tu monito ya está en la esquina. Llámalo con ⌥ Espacio.") + "\n")
         return 0
     if not os.path.isfile(HTML):
         salida.write("Falta escritorio/web/monito.html: corre python3 escritorio/web/build.py\n")
         return 1
     os.makedirs(carpeta(), exist_ok=True)
+    # abrirla «normal» la trae a la vista aunque la hayas escondido antes de cerrarla (C3: la app aplica visible.json al
+    # arrancar); si ya estaba abierta, no se toca (arriba)
+    try:
+        V.escribir(True, carpeta())
+    except OSError:
+        pass
     if primer_plano:
         exe = compilar(sw, salida=salida)
         if not exe:
@@ -713,15 +772,43 @@ def abrir(primer_plano=False, extra=(), sw=None, popen=subprocess.Popen, salida=
 
 
 def estado(salida=sys.stdout):
-    """Qué app del monito hay en cada canal y si su firma conserva los permisos (lo mismo que dice el doctor)."""
+    """C3: en la primera línea, «visible», «oculto» o «apagado» (escritorio/visible: visible.json y si su app.pid
+    vive, como `cerrar`); debajo, qué app del monito hay en cada canal y si su firma conserva los permisos (lo mismo
+    que dice el doctor). En Windows, lo de su cáscara. Donde no hay Compañero, que todavía no está (y sale con 2)."""
+    if _windows():
+        return _win().decir_estado(salida=salida)
+    if not V.disponible():
+        salida.write(V.NO_DISPONIBLE + "\n")
+        return 2
     from escritorio import probar_rama as PR
     lineas = [linea_firma(canal()[1], ruta_app()), linea_firma(NOMBRE_APP_PRUEBA, PR.ruta_app())]
     lineas = [x for x in lineas if x] or ["Todavía no hay un Workspace Compañero armado en esta Mac."]
-    salida.write("\n".join(lineas) + "\n")
+    salida.write("\n".join([V.estado(carpeta(), pid_fn=pid_abierto)] + lineas) + "\n")
     return 0
 
 
+def mostrar(salida=sys.stdout, abrir_fn=None):
+    """C3 · `mostrar`: visible.json = true; si la app no corre, se abre como siempre (abrir: compila si hace falta)."""
+    if _windows():
+        return _win().mostrar(salida=salida)
+    r = V.mostrar(abrir_fn=lambda: (abrir_fn or abrir)(salida=salida), base=carpeta(), pid_fn=pid_abierto)
+    if not r.get("abrio"):                      # (si la abrió, abrir ya dijo lo suyo)
+        salida.write(r["texto"] + "\n")
+    return r["rc"]
+
+
+def ocultar(salida=sys.stdout):
+    """C3 · `ocultar`: visible.json = false. No cierra la app (eso es `cerrar`)."""
+    if _windows():
+        return _win().ocultar(salida=salida)
+    r = V.ocultar(base=carpeta(), pid_fn=pid_abierto)
+    salida.write(r["texto"] + "\n")
+    return r["rc"]
+
+
 def cerrar(salida=sys.stdout, esperar=3.0):
+    if _windows():
+        return _win().cerrar(salida=salida)
     pid = pid_abierto()
     if not pid:
         salida.write("Workspace Compañero no estaba abierto.\n")
@@ -757,6 +844,8 @@ def demo(tipo="senalar", salida=sys.stdout, abrir_fn=None):
 
 def main(argv):
     argv = list(argv)
+    if _windows():                          # Windows: su propia cáscara (escritorio/win), apagada de fábrica
+        return _win().main(argv)
     if "--demo" in argv:
         i = argv.index("--demo")
         return demo("permisos" if argv[i + 1:i + 2] == ["permisos"] else "senalar")
@@ -767,6 +856,10 @@ def main(argv):
         return cerrar()
     if argv[:1] == ["estado"]:
         return estado()
+    if argv[:1] == ["mostrar"]:
+        return mostrar()
+    if argv[:1] == ["ocultar"]:
+        return ocultar()
     if argv[:1] == ["compilar"]:
         sw = swift()
         if sys.platform != "darwin" or not sw:
@@ -777,8 +870,16 @@ def main(argv):
             print("Compilado:", exe)
         return 0 if exe else 1
     primer = "--primer-plano" in argv
-    extra = [a for a in argv if a != "--primer-plano"]
-    return abrir(primer_plano=primer, extra=extra)
+    # A2 · MF-6: `--tocar` (o `--tocar ensayo`) solo en la copia de desarrollo y solo para ESTE arranque (no se guarda)
+    tocar = []
+    if "--tocar" in argv:
+        i = argv.index("--tocar")
+        tocar = ["--tocar"] + (["ensayo"] if argv[i + 1:i + 2] == ["ensayo"] else [])
+        if not de_desarrollo():
+            print(SIN_TOCAR)
+            tocar = []
+    extra = sin_tocar([a for a in argv if a != "--primer-plano"])
+    return abrir(primer_plano=primer, extra=extra, al_abrir=tocar)
 
 
 if __name__ == "__main__":

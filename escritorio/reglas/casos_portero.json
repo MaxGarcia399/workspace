@@ -932,6 +932,44 @@
       },
       "fn" : "color",
       "salida" : {
+        "color" : "amarillo",
+        "porque" : [
+          "es un control de ver (reproducir, pausar, silenciar…)"
+        ],
+        "puede_senalar" : true
+      }
+    },
+    {
+      "entrada" : {
+        "destinos" : [
+          {
+            "app" : "Mail",
+            "bundle" : "com.apple.mail",
+            "casa" : "/Casa/prueba",
+            "etiqueta" : "Continuar",
+            "marco" : [
+              100,
+              200,
+              300,
+              24
+            ],
+            "pid" : 501,
+            "rol" : "AXButton",
+            "url" : "https://portal.sat.gob.mx/x",
+            "valor" : "",
+            "ventana" : "Nuevo mensaje",
+            "ventana_id" : 7
+          }
+        ],
+        "pedido" : {
+          "tipo" : "presionar"
+        },
+        "vetados" : [
+
+        ]
+      },
+      "fn" : "color",
+      "salida" : {
         "color" : "naranja",
         "porque" : [
           "en un sitio, un botón puede mandar algo (su nombre lo escribió el sitio)"
@@ -8691,82 +8729,6 @@
             "app" : "Mail",
             "bundle" : "com.apple.mail",
             "casa" : "/Casa/prueba",
-            "etiqueta" : "Siguiente",
-            "marco" : [
-              100,
-              200,
-              300,
-              24
-            ],
-            "pid" : 501,
-            "rol" : "AXButton",
-            "url" : "https://tienda.example/carrito",
-            "valor" : "",
-            "ventana" : "Nuevo mensaje",
-            "ventana_id" : 7
-          }
-        ],
-        "pedido" : {
-          "tipo" : "presionar"
-        },
-        "vetados" : [
-
-        ]
-      },
-      "fn" : "color",
-      "salida" : {
-        "color" : "naranja",
-        "porque" : [
-          "en un sitio, un botón puede mandar algo (su nombre lo escribió el sitio)"
-        ],
-        "puede_senalar" : true
-      }
-    },
-    {
-      "entrada" : {
-        "destinos" : [
-          {
-            "app" : "Mail",
-            "bundle" : "com.apple.mail",
-            "casa" : "/Casa/prueba",
-            "etiqueta" : "Ver más",
-            "marco" : [
-              100,
-              200,
-              300,
-              24
-            ],
-            "pid" : 501,
-            "rol" : "AXButton",
-            "url" : "https://tienda.example/carrito",
-            "valor" : "",
-            "ventana" : "Nuevo mensaje",
-            "ventana_id" : 7
-          }
-        ],
-        "pedido" : {
-          "tipo" : "presionar"
-        },
-        "vetados" : [
-
-        ]
-      },
-      "fn" : "color",
-      "salida" : {
-        "color" : "naranja",
-        "porque" : [
-          "en un sitio, un botón puede mandar algo (su nombre lo escribió el sitio)"
-        ],
-        "puede_senalar" : true
-      }
-    },
-    {
-      "entrada" : {
-        "destinos" : [
-          {
-            "app" : "Mail",
-            "bundle" : "com.apple.mail",
-            "casa" : "/Casa/prueba",
             "etiqueta" : "Buscar",
             "marco" : [
               100,
@@ -8843,6 +8805,158 @@
             "app" : "Mail",
             "bundle" : "com.apple.mail",
             "casa" : "/Casa/prueba",
+            "etiqueta" : "Mostrar",
+            "marco" : [
+              100,
+              200,
+              300,
+              24
+            ],
+            "pid" : 501,
+            "rol" : "AXButton",
+            "url" : "https://tienda.example/carrito",
+            "valor" : "",
+            "ventana" : "Nuevo mensaje",
+            "ventana_id" : 7
+          }
+        ],
+        "pedido" : {
+          "tipo" : "presionar"
+        },
+        "vetados" : [
+
+        ]
+      },
+      "fn" : "color",
+      "salida" : {
+        "color" : "naranja",
+        "porque" : [
+          "en un sitio, un botón puede mandar algo (su nombre lo escribió el sitio)"
+        ],
+        "puede_senalar" : true
+      }
+    },
+    {
+      "entrada" : {
+        "destinos" : [
+          {
+            "app" : "Mail",
+            "bundle" : "com.apple.mail",
+            "casa" : "/Casa/prueba",
+            "etiqueta" : "Filtrar",
+            "marco" : [
+              100,
+              200,
+              300,
+              24
+            ],
+            "pid" : 501,
+            "rol" : "AXButton",
+            "url" : "https://tienda.example/carrito",
+            "valor" : "",
+            "ventana" : "Nuevo mensaje",
+            "ventana_id" : 7
+          }
+        ],
+        "pedido" : {
+          "tipo" : "presionar"
+        },
+        "vetados" : [
+
+        ]
+      },
+      "fn" : "color",
+      "salida" : {
+        "color" : "naranja",
+        "porque" : [
+          "en un sitio, un botón puede mandar algo (su nombre lo escribió el sitio)"
+        ],
+        "puede_senalar" : true
+      }
+    },
+    {
+      "entrada" : {
+        "destinos" : [
+          {
+            "app" : "Mail",
+            "bundle" : "com.apple.mail",
+            "casa" : "/Casa/prueba",
+            "etiqueta" : "Siguiente",
+            "marco" : [
+              100,
+              200,
+              300,
+              24
+            ],
+            "pid" : 501,
+            "rol" : "AXButton",
+            "url" : "https://tienda.example/carrito",
+            "valor" : "",
+            "ventana" : "Nuevo mensaje",
+            "ventana_id" : 7
+          }
+        ],
+        "pedido" : {
+          "tipo" : "presionar"
+        },
+        "vetados" : [
+
+        ]
+      },
+      "fn" : "color",
+      "salida" : {
+        "color" : "amarillo",
+        "porque" : [
+          "es un control de ver (reproducir, pausar, silenciar…)"
+        ],
+        "puede_senalar" : true
+      }
+    },
+    {
+      "entrada" : {
+        "destinos" : [
+          {
+            "app" : "Mail",
+            "bundle" : "com.apple.mail",
+            "casa" : "/Casa/prueba",
+            "etiqueta" : "Ver más",
+            "marco" : [
+              100,
+              200,
+              300,
+              24
+            ],
+            "pid" : 501,
+            "rol" : "AXButton",
+            "url" : "https://tienda.example/carrito",
+            "valor" : "",
+            "ventana" : "Nuevo mensaje",
+            "ventana_id" : 7
+          }
+        ],
+        "pedido" : {
+          "tipo" : "presionar"
+        },
+        "vetados" : [
+
+        ]
+      },
+      "fn" : "color",
+      "salida" : {
+        "color" : "amarillo",
+        "porque" : [
+          "es un control de ver (reproducir, pausar, silenciar…)"
+        ],
+        "puede_senalar" : true
+      }
+    },
+    {
+      "entrada" : {
+        "destinos" : [
+          {
+            "app" : "Mail",
+            "bundle" : "com.apple.mail",
+            "casa" : "/Casa/prueba",
             "enlace" : "https://otra.example/x",
             "etiqueta" : "Siguiente",
             "marco" : [
@@ -8870,7 +8984,7 @@
       "salida" : {
         "color" : "naranja",
         "porque" : [
-          "en un sitio, un botón puede mandar algo (su nombre lo escribió el sitio)"
+          "el enlace va a otro sitio o lleva datos: es como abrir esa página"
         ],
         "puede_senalar" : true
       }
@@ -8909,7 +9023,7 @@
       "salida" : {
         "color" : "naranja",
         "porque" : [
-          "en un sitio, un botón puede mandar algo (su nombre lo escribió el sitio)"
+          "el enlace va a otro sitio o lleva datos: es como abrir esa página"
         ],
         "puede_senalar" : true
       }

@@ -45,6 +45,13 @@ struct Opciones {
     var fantasma = false
     /// Sin ⌥ Espacio (una segunda copia de prueba no le quita el atajo a la que ya está abierta).
     var sinAtajo = false
+    /// A2 · la mano de tocar (apretar, desplazar, escribir en un campo, con el cursor fantasma): apagada de fábrica hasta
+    /// la ronda de evidencia con el dueño. MF-6: NO se lee de las opciones (ni del archivo al lado del paquete): la decide
+    /// el cerco (CercoMano) con la línea de comando de ESTE arranque, en una copia de desarrollo. Sin ella, todo sigue en
+    /// «te enseño dónde», como en A1.
+    var mano: CercoMano.Estado = .apagada
+    /// Si alguien la pidió y no se prendió: por qué (va a la bitácora al arrancar).
+    var manoPorQueNo: String? = nil
     /// A0 · actuar: «ensayo» prende la herramienta `actuar` con su tarjeta de OK, pero nada se hace de verdad. Vacío (de
     /// fábrica): el monito no ofrece actuar.
     var actuar = ""
@@ -77,6 +84,7 @@ struct Opciones {
             case "--actuar": o.actuar = v == "ensayo" ? v : ""; i += 2
             case "--medir": o.medir = v; i += 2
             case "--fantasma": o.fantasma = true; i += 1
+            case "--tocar": i += v == "ensayo" ? 2 : 1          // (MF-6: la mano la decide el cerco, abajo; nunca este archivo)
             case "--guion": o.guion = v; i += 2
             case "--voz-archivo": o.vozArchivo = v; i += 2
             case "--voz-caso": o.vozCaso = v; i += 2
@@ -106,7 +114,7 @@ struct Opciones {
 
 let delPaquete = !CommandLine.arguments.contains("--html")
 let argumentos = delPaquete ? (Opciones.delPaquete() ?? CommandLine.arguments) : CommandLine.arguments
-guard let opciones = Opciones.leer(argumentos) else {
+guard var opciones = Opciones.leer(argumentos) else {
     FileHandle.standardError.write("Uso: MonitoEscritorio --html <monito.html> --python <python3> --puente <puente.py>\n".data(using: .utf8)!)
     exit(2)
 }
@@ -114,6 +122,21 @@ if delPaquete, let no = opciones.revisarDelPaquete() {
     FileHandle.standardError.write("No abro: sus opciones no son de fiar (\(no)). Vuelve a abrirlo con escritorio/abrir.py.\n".data(using: .utf8)!)
     exit(2)
 }
+
+// A2 · MF-6 · el cerco de la mano de tocar: solo con `--tocar` en la línea de comando de ESTE arranque (nunca de
+// MonitoEscritorio.opciones.json) y en una copia de desarrollo (escritorio/firma_dev.py, que make-dist quita)
+#if PANTALLA_MANOS
+let desarrollo = FileManager.default.fileExists(atPath: (opciones.raiz as NSString).appendingPathComponent("escritorio/firma_dev.py"))
+opciones.mano = CercoMano.estado(lineaDeComando: Array(CommandLine.arguments), desarrollo: desarrollo,
+                                 actuarEnsayo: opciones.actuar == "ensayo")
+opciones.manoPorQueNo = CercoMano.porQueNo(lineaDeComando: Array(CommandLine.arguments), delArchivo: delPaquete ? argumentos : [],
+                                           desarrollo: desarrollo)
+#else
+// sin las manos de pantalla (PantallaManos) no hay mano de tocar: ni su renglón en el menú ni su marca en la barra
+opciones.mano = .apagada
+opciones.manoPorQueNo = CommandLine.arguments.contains("--tocar")
+    ? "esta app se compiló sin las manos de pantalla (PANTALLA_MANOS): no hay mano de tocar" : nil
+#endif
 
 // ronda 2 · E14: lo que le pase a la app desde aquí queda en <estado>/app.log, con su versión (Bitacora.swift)
 Bitacora.arrancar(estado: opciones.estado, raiz: opciones.raiz)

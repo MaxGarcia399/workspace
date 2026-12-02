@@ -89,6 +89,14 @@ struct Recado: Equatable {
 
     mutating func vaciar() { mensajes = [] }
 
+    /// Revisión r2 de Greptile 1.3 · el pedido de una propuesta tras lo que le corregiste en su tarjeta (op
+    /// «encargo_recado»): lo corregido, sin espacios de más y con su tope; volver al original también vale, y vacío (o
+    /// sin texto) es el pedido original.
+    static func corregido(_ texto: String?, original: String) -> String {
+        let t = String((texto ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(Recado.tope))
+        return t.isEmpty ? original : t
+    }
+
     /// Del más viejo al más nuevo, un renglón cada uno; "" si la plática ya es vieja.
     func texto(ahora: Date = Date()) -> String {
         guard let ultimo = mensajes.last, ahora.timeIntervalSince(ultimo.cuando) <= Recado.vigencia else { return "" }
@@ -148,26 +156,35 @@ enum Propuesta {
     }
 
     /// La tarjeta (un diccionario que pinta la burbuja tal cual). `archivo`: (nombre, de dónde) del archivo de verdad;
-    /// `leyo`: si en este turno el agente leyó tu pantalla.
+    /// `leyo`: si en este turno el agente leyó tu pantalla. `base` (1-dic): un CAMBIO a algo que ya te entregó en esta
+    /// conversación (encargar con base, revisado por las manos): su ruta, su nombre y la versión que sigue; la tarjeta
+    /// dice «Cambiar «X» → v2» y la v2 sale junto a la anterior, en su misma tarjeta.
     static func tarjeta(id: String, agente: String, nombre: String, pedido: String, titulo: String, plantilla: String,
                         archivo: (nombre: String, donde: String)?, nivel: String, motor: String = "", acotado: Bool = false,
-                        leyo: Bool) -> [String: Any] {
+                        leyo: Bool, base: Base? = nil) -> [String: Any] {
         var filas: [[String]] = []
         let n = Propuesta.nivel(nivel, motor: motor, acotado: acotado)
+        if let b = base { filas.append(["Cambia", b.nombre, "algo que te entregó aquí"]) }
         if let a = archivo { filas.append(["Lleva", a.nombre, "el archivo de verdad (" + a.donde + "), no la foto"]) }
         if let p = Plantillas.titulo(plantilla) { filas.append(["Usa", p, ""]) }
         filas.append(["Puede", puedeDeFabrica(n), ""])
         filas.append(["Lo lee"] + loLee(motor))
-        filas.append(["Queda en", "su carpeta de entregas", "deliverables/, con versiones"])
+        if let b = base {
+            filas.append(["Queda en", "v\(b.v), junto a la anterior", "en la misma carpeta; la anterior no se toca"])
+        } else {
+            filas.append(["Queda en", "su carpeta de entregas", "deliverables/, con versiones"])
+        }
         var d: [String: Any] = [
-            "id": id, "agente": agente, "cab": "Encargo · con tu OK",
-            "quien": "Encargar a \(nombre), en su conversación de trabajo:",
+            "id": id, "agente": agente, "cab": base == nil ? "Encargo · con tu OK" : "Cambio · con tu OK",
+            "quien": base.map { "Cambiar «\($0.nombre)» → v\($0.v) (\(nombre), en su conversación de trabajo):" }
+                ?? "Encargar a \(nombre), en su conversación de trabajo:",
             "pedido": cita(pedido), "titulo": Texto.limpio(titulo, tope: 80) ?? "", "filas": filas,
             // Fable v2 §2.1: el recado entero (tus últimos mensajes, en renglones) y se edita en la tarjeta
             "pedido_completo": String(pedido.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Recado.tope)), "editable": true,
             "botones": [["Encargar", "encargar", true], ["Mejor aquí, corto", "aqui", false], ["No", "no", false]],
             "nivel": n,
         ]
+        if let b = base { d["base"] = b.ruta; d["v"] = b.v }        // la burbuja junta la v2 con la tarjeta de la anterior
         if leyo { d["nota"] = "Lo que leyó de tu pantalla no viaja como orden: le llega lo que tú pediste." }
         if acotado, ["minuta", "resumen", "presentacion", "tabla"].contains(plantilla) {
             d["formato"] = "Sin comandos lo entrega en texto (.md); para el Office de verdad, marca «También comandos»."
@@ -176,10 +193,50 @@ enum Propuesta {
     }
 }
 
+extension Propuesta {
+    /// 1-dic · la entrega que se cambia (la revisaron las manos: es de esta conversación) y la versión que sigue.
+    struct Base: Equatable {
+        var ruta, nombre: String
+        var v: Int
+
+        /// De lo que mandan las manos (manos_mcp.preparar_encargar): base, base_nombre y base_v. nil si falta algo o
+        /// no tiene forma (la app nunca la inventa).
+        static func de(_ args: [String: Any]) -> Base? {
+            guard let r = args["base"] as? String, !r.isEmpty, r.count <= 1000, !r.contains("\u{0}"),
+                  let n = Texto.limpio(args["base_nombre"] as? String, tope: 200), !n.isEmpty,
+                  let v = (args["base_v"] as? NSNumber)?.intValue, v >= 2, v < 1000 else { return nil }
+            return Base(ruta: r, nombre: n, v: v)
+        }
+    }
+
+    /// C1 · el origen de lo que sale de una tarjeta que arma la app (la propuesta del agente, «Pásaselo a…» con el archivo
+    /// de enfrente): la plática del Compañero de ese agente. Sin él, el puente no lo manda (sin_origen) y «Encargar» no
+    /// hacía nada. La página lo revisa (pagina_v2.origen_valido) y decide dónde corre (su conversación de trabajo).
+    static func origen(_ agente: String) -> [String: Any] { ["canal": "escritorio", "agente": agente, "conv": ""] }
+
+    /// Lo que va al puente con tu clic en «Encargar»: tus palabras, la tarjeta (`ref`), su plantilla y título, las
+    /// casillas COMPLETAS (lo que marcaste, sí; lo demás, no: Greptile 4.4, sin el «no» la página heredaba de la base los
+    /// permisos que dejaste desmarcados), su origen y, si es un cambio, su base (marcada: la propuso el agente en la
+    /// plática; la página la vuelve a revisar).
+    static func opEncargar(agente: String, pedido: String, ref: String, titulo: String, plantilla: String, base: Base?,
+                           marcadas: [String]) -> [String: Any] {
+        var op: [String: Any] = ["op": "encargar", "agente": agente, "pedido": pedido, "ref": ref, "origen_conv": origen(agente)]
+        for k in ["comandos", "internet", "como_pagina"] { op[k] = marcadas.contains(k) }
+        if !titulo.isEmpty { op["titulo"] = titulo }
+        if !plantilla.isEmpty { op["plantilla"] = plantilla }
+        if let b = base { op["base"] = b.ruta; op["base_platica"] = true }
+        return op
+    }
+}
+
 enum Decision {
     /// Lo que la herramienta `encargar` le contesta al agente.
-    static func texto(_ d: String, nombre: String = "") -> String {
+    static func texto(_ d: String, nombre: String = "", base: String = "") -> String {
         switch d {
+        case "encargar" where !base.isEmpty:
+            return "El socio pidió el cambio: tu conversación de trabajo hace la versión nueva de «\(base)» junto a la "
+                + "anterior (sale en su misma tarjeta) y el monito le avisa al terminar. Dile en una línea que ya va y que "
+                + "puede seguir con lo suyo."
         case "encargar":
             return "El socio lo encargó: tu conversación de trabajo ya lo tiene (con su archivo y su plantilla) y el monito "
                 + "le avisa al terminar. Dile en una línea que te encargaste y que puede seguir con lo suyo."
@@ -188,8 +245,10 @@ enum Decision {
         case "no":
             return "El socio dijo que no. No lo hagas; pregúntale en una línea si quiere otra cosa."
         default:
-            return "El socio todavía no decide: la tarjeta sigue en su burbuja. Si la aprieta, lo hace tu conversación de "
-                + "trabajo y el monito le avisa. Contesta en una línea."
+            // 30-nov · venció: nada se le abrió; su ficha sigue junto a su Compañero (o su tarjeta, si tenía el chat abierto)
+            return "El socio todavía no decide y ya no esperé más. Su propuesta sigue junto a su Compañero (una ficha con "
+                + "«Encargar» y «Ahora no»; no se le abrió nada): si la aprieta, lo hace tu conversación de trabajo y el "
+                + "monito le avisa al terminar. No lo hagas tú ahora; dile en una línea que quedó ahí para cuando quiera."
         }
     }
 }

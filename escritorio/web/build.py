@@ -13,8 +13,9 @@ El monito de escritorio es el MISMO de la página del navegador: no se redibuja.
     (.av7.on .mono) y la rayita (.ray7…), y los botones de opción (.chip)
 y les suma lo propio del escritorio (escritorio/web/src/*.css y *.js, en orden por nombre).
 
-  python3 escritorio/web/build.py            escribe escritorio/web/monito.html (lo carga la app de la Mac)
-  python3 escritorio/web/build.py --check    falla si monito.html no está al día con las fuentes
+  python3 escritorio/web/build.py            escribe escritorio/web/monito.html (lo carga la app de la Mac) y
+                                             escritorio/web/pizarra.html (la pizarra: escritorio/web/pizarra/*)
+  python3 escritorio/web/build.py --check    falla si monito.html o pizarra.html no están al día con las fuentes
   python3 escritorio/web/build.py --boceto <archivo.html> [--agentes <agentes.json>]
         el boceto animado (el mismo componente, con un escritorio de ejemplo y un recorrido); con --agentes, los
         tuyos ([{id, n, c, f, motor}], lo que da escritorio/cliente.agentes)
@@ -157,6 +158,20 @@ def armar_boceto(agentes=None):
                             js=previo + js_de_la_pagina(JS_TROZOS_CHAT) + "\n" + propio(SRC, "js") + "\n" + propio(BOCETO, "js"))
 
 
+# ── la pizarra (P4-a · P5-a): su propia página, para su propia ventanita (la que sí toma clics) ──────────────────────
+#: Las fuentes de la pizarra: sus reglas y su acomodo (puros), su dibujo y su CSS. Lleva el MISMO monito de la página
+#: (para su cabecera) y las variables de su CSS, como la capa de señalar.
+PIZARRA_SRC = AQUI / "pizarra"
+PIZARRA = AQUI / "pizarra.html"
+
+
+def armar_pizarra():
+    """La página de la pizarra (fondo transparente: solo la pizarra y su sombra)."""
+    return PLANTILLA.format(titulo="Workspace Compañero · pizarra", clase="wsp-app", cuerpo='<div id="wsp"></div>',
+                            css=css_de_la_pagina() + "\n" + propio(PIZARRA_SRC, "css"),
+                            js=js_de_la_pagina() + "\n" + propio(PIZARRA_SRC, "js"))
+
+
 def main(argv):
     try:
         if "--boceto" in argv:
@@ -176,6 +191,7 @@ def main(argv):
             print("escrito", destino)
             return 0
         html = armar()
+        pizarra = armar_pizarra()
     except FaltaEnLaPagina as e:
         print("No se pudo armar: %s" % e)
         return 1
@@ -184,10 +200,15 @@ def main(argv):
         if actual != html:
             print("escritorio/web/monito.html no está al día: corre python3 escritorio/web/build.py")
             return 1
+        if (PIZARRA.read_text(encoding="utf-8") if PIZARRA.exists() else "") != pizarra:
+            print("escritorio/web/pizarra.html no está al día: corre python3 escritorio/web/build.py")
+            return 1
         print("ok")
         return 0
     SALIDA.write_text(html, encoding="utf-8")
     print("escrito", SALIDA.relative_to(RAIZ), len(html), "bytes")
+    PIZARRA.write_text(pizarra, encoding="utf-8")
+    print("escrito", PIZARRA.relative_to(RAIZ), len(pizarra), "bytes")
     return 0
 
 

@@ -500,6 +500,22 @@ struct FotoDelMomento {
     }
 }
 
+// MARK: el interruptor de la pantalla (30-nov)
+
+/// Las manos de PANTALLA: ver, leer y señalar la pantalla, los recorridos, la mano de tocar y lo de actuar que lee la
+/// ventana (lo que pide Accesibilidad o Grabación de pantalla). Lo que se publica las trae APAGADAS: Compañero es una
+/// herramienta de trabajo (encargar, la pizarra, abrir tus documentos y el borrador de correo) y no pide esos permisos.
+/// No se borran: se siguen afinando en su rama y se prenden con la bandera de compilación PANTALLA_MANOS (solo
+/// escritorio/probar_rama.py --pantalla, en una copia de desarrollo; como la bandera de la copia de prueba). Del lado de
+/// Python, su pareja es escritorio/manos_mcp.PANTALLA (WORKSPACE_PANTALLA=1).
+enum PantallaManos {
+    #if PANTALLA_MANOS
+    static let prendida = true
+    #else
+    static let prendida = false
+    #endif
+}
+
 // MARK: el candado por turno (las manos solo miran mientras hay un turno del escritorio abierto)
 //
 // La ficha de manos.json no basta: cualquier programa del mismo usuario puede leerla. Por eso la app solo atiende ver,
@@ -516,13 +532,28 @@ enum Candado {
     /// Un turno no se queda abierto para siempre (si el puente no avisó que terminó).
     static let tope: TimeInterval = 15 * 60
     /// Las que necesitan turno (salud no: dice si la app está y qué permisos tiene, sin mirar nada).
-    static let conTurno: Set<String> = ["contexto_escritorio", "leer_ventana", "ver_pantalla", "senalar", "encargar", "actuar"]
+    #if PANTALLA_MANOS
+    static let conTurno: Set<String> = Set(["contexto_escritorio", "leer_ventana", "ver_pantalla", "senalar", "encargar",
+        "senalar_y_tocar", "desplazar", "escribir_en", "ajustar", "actuar"])  // (A2: las cuatro manos de tocar)
+        .union(["recorrido"])                                                 // (29-nov: los recorridos guiados)
+    #else
+    /// Sin las manos de pantalla (PantallaManos): solo encargar. Lo demás que existe no mira la pantalla (la pizarra) o
+    /// pasa por el portero con su ficha y su turno (abrir, el borrador de correo).
+    static let conTurno: Set<String> = ["encargar"]
+    #endif
 
     /// nil si puede pasar; si no, la frase para el agente.
     static func revisar(_ herramienta: String, turno: TurnoAbierto?, pedido: String?, ahora: Date) -> String? {
         guard conTurno.contains(herramienta) else { return nil }
+        return Candado.turno(turno, pedido: pedido, ahora: ahora)
+    }
+
+    /// El turno abierto y su id, para lo que SIEMPRE lo necesita (la pizarra), con o sin las manos de pantalla.
+    /// nil si vale; si no, la frase para el agente.
+    static func turno(_ turno: TurnoAbierto?, pedido: String?, ahora: Date) -> String? {
         guard let t = turno, ahora.timeIntervalSince(t.desde) < tope else {
-            return "Nadie me llamó: el monito solo mira y señala mientras el socio te habla desde su burbuja. Vuelve a intentarlo cuando te escriba desde ahí."
+            return "Nadie me llamó: el monito solo " + (PantallaManos.prendida ? "mira y señala" : "atiende")
+                + " mientras el socio te habla desde su burbuja. Vuelve a intentarlo cuando te escriba desde ahí."
         }
         guard let p = pedido, !p.isEmpty, HTTP.igual(p, t.id) else {
             return "Este pedido no es del turno que está abierto en el monito (¿viene de otra conversación?). No miro."

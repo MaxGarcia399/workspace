@@ -344,84 +344,416 @@ def pantalla(w, h, d, sobre="", apretado=None, crudo=False):
 
 
 # ── la entrada desde el hub (H2-a «La lista vive en el hub») ──────────────────
-#: Inicio (o lo que se veía) se apaga mientras el monito viaja a su lugar en S-1 (VIAJE_S, 4 cuadros); luego las filas
-#: de S-1 entran de arriba abajo (CASCADA_S). Una sola transición, sin pantallas de carga.
+#: Inicio (o lo que se veía) se apaga mientras el monito viaja a su lugar en S-1 (VIAJE_S); luego las filas de S-1
+#: entran de arriba abajo (CASCADA_S). Una sola transición, sin pantallas de carga.
 VIAJE_S, CASCADA_S = 0.25, 0.17
 ENTRADA_S = VIAJE_S + CASCADA_S
+#: Lo más que se descuenta por un primer cuadro lento (armar Inicio y S-1 tarda ~30-150 ms según la máquina).
+DESFASE_MAX_S = 0.25
+#: Cuadros por segundo de la entrada: 60; en Windows Terminal, 30 (la espera de teclas de Windows va en pasos de
+#: 15,6 ms: a 60 los cuadros saldrían disparejos) y en la consola de siempre (conhost, sin WT_SESSION), que escribe más
+#: despacio, 20. Lo de antes se apaga en pasos de 1/APAGA_CPS s (o de un cuadro, si son menos): cada paso reescribe la
+#: pantalla entera; entre paso y paso solo se reescriben las filas del monito.
+CPS, CPS_WINDOWS, CPS_CONHOST, APAGA_CPS = 60, 30, 20, 30
+#: Las filas de S-1 entran con una orilla suave de BORDE filas (en NIVELES tonos), y su cabeza (el nombre y con qué se
+#: abre) aparece en la primera CABEZA_Q de la cascada.
+BORDE, NIVELES, CABEZA_Q = 3.0, 8, 0.4
 
 
-def _copia(dst, src_, y0=0, y1=None):
-    """Las celdas de `src_` (filas y0..y1-1) en `dst`, tal cual."""
-    y1 = src_.h if y1 is None else min(y1, src_.h)
-    for y in range(max(0, y0), y1):
-        for x in range(min(dst.w, src_.w)):
-            c, d = src_.cl[y * src_.w + x], dst.cl[y * dst.w + x]
-            d.ch, d.fg, d.bg, d.b, d.px = c.ch, c.fg, c.bg, c.b, c.px
+def cps(env=None, plataforma=None):
+    """Los cuadros por segundo de la entrada en esta terminal (CPS, CPS_WINDOWS o CPS_CONHOST)."""
+    env = os.environ if env is None else env
+    if (plataforma or sys.platform) != "win32":
+        return CPS
+    return CPS_WINDOWS if env.get("WT_SESSION") else CPS_CONHOST
 
 
-def _monito_encima(U, a, x, y, tam, s, fondo_tema):
-    """El monito en (x, y) sobre `U` ya afinado: se dibuja aparte, se afina solo él y se pega (lo de abajo no se
-    vuelve a afinar: cada pasada corre los fondos hacia el azul)."""
+def cuadro_s(env=None, plataforma=None):
+    """Cada cuánto va un cuadro de la entrada (s)."""
+    return 1.0 / cps(env, plataforma)
+
+
+def _curva(x1, y1, x2, y2):
+    """La curva cubic-bezier(x1, y1, x2, y2) de CSS: p (0-1, el tiempo) → cuánto del camino (0-1)."""
+    def b(u, p1, p2):
+        return 3 * (1 - u) * (1 - u) * u * p1 + 3 * (1 - u) * u * u * p2 + u * u * u
+
+    def f(p):
+        if p <= 0:
+            return 0.0
+        if p >= 1:
+            return 1.0
+        lo, hi = 0.0, 1.0
+        for _ in range(22):
+            u = (lo + hi) / 2
+            if b(u, x1, x2) < p:
+                lo = u
+            else:
+                hi = u
+        return b((lo + hi) / 2, y1, y2)
+    return f
+
+
+#: El viaje del monito, con «ease» de CSS (arranca firme y aterriza suave); la cascada, con «ease-out».
+VIAJE_CURVA = _curva(0.25, 0.1, 0.25, 1.0)
+CASCADA_CURVA = _curva(0.0, 0.0, 0.58, 1.0)
+
+_CUADRO = []
+
+
+def _clase_cuadro():
+    """Cuadro: un Term armado por filas de tuplas (letra, color, fondo, negrita, pixel), lo mismo que el Pintor compara
+    (Term.firma): un cuadro de la entrada reusa filas enteras ya hechas en vez de copiar celda por celda, y el Pintor
+    las compara tal cual. Sus celdas (`cl`) se arman solo si alguien las pide (las pruebas, plano()); desde ahí manda
+    lo de Term. (Se crea al primer uso: hub_s1 no carga hub_paleta al importarse, dispatch lo importa al arrancar.)"""
+    if _CUADRO:
+        return _CUADRO[0]
+    import hub_paleta as P
+
+    class Cuadro(P.Term):
+        def __init__(self, w, h, filas, fm):
+            self.w, self.h = w, h
+            self.filas, self.fm_filas = filas, fm
+            self.zonas = []
+            self.monito = None
+            self._cl = self._P = None
+
+        @property
+        def cl(self):
+            if self._cl is None:
+                cl = []
+                for fila, fm in zip(self.filas, self.fm_filas):
+                    for x, (ch, fg, bg, b, px) in enumerate(fila):
+                        k = P.Celda()
+                        k.ch, k.fg, k.bg, k.b, k.px, k.fm = ch, fg, bg, b, px, fm.get(x)
+                        cl.append(k)
+                self._cl = cl
+            return self._cl
+
+        @cl.setter
+        def cl(self, v):
+            self._cl = v
+
+        @property
+        def P(self):
+            if self._P is None:
+                self._P = [[None] * self.w for _ in range(2 * self.h)]
+            return self._P
+
+        @P.setter
+        def P(self, v):
+            self._P = v
+
+        def firma(self):
+            return self.filas if self._cl is None else P.Term.firma(self)
+
+        def _tramo(self, y, x0, x1, colores, seguro=False):
+            """Term._tramo sobre las filas (la prueba de paridad lo cuida: test_hub_s1_hub)."""
+            if self._cl is not None:
+                return P.Term._tramo(self, y, x0, x1, colores, seguro)
+            fila, fm = self.filas[y], self.fm_filas[y]
+            s, ult = [], None
+            tope, sgr = P._TOPE, P._sgr
+            for x in range(x0, x1):
+                ch, fg, bg, b, px = fila[x]
+                if ch == "":
+                    continue
+                if seguro and (ch in tope or (ch == "▄" and not px)):
+                    tinta = fg if px else (fm.get(x) or fg)
+                    ch, fg, bg = P.anclada(ch, tinta or P.T_FG, bg or P.T_BG)
+                est = (fg, bg, b)
+                if est != ult and not (ult and ((ch == "█" and (fg, b) == (ult[0], ult[2])) or
+                                                (ch == " " and bg == ult[1]))):
+                    s.append(sgr(fg, bg, b, colores))
+                    ult = est
+                s.append(ch)
+            return "".join(s) + "\x1b[0m"
+
+    _CUADRO.append(Cuadro)
+    return Cuadro
+
+
+def _filas(T):
+    """Las celdas de `T` como filas de tuplas (las de Term.firma) y su tinta P-3 (fm) aparte, solo donde hay."""
+    w, cl = T.w, T.cl
+    filas = [[(k.ch, k.fg, k.bg, k.b, k.px) for k in cl[y * w:(y + 1) * w]] for y in range(T.h)]
+    fm = [{x: k.fm for x, k in enumerate(cl[y * w:(y + 1) * w]) if k.fm is not None} for y in range(T.h)]
+    return filas, fm
+
+
+def _bajar_medio(V, marca):
+    """Los pixeles del monito de V (sus celdas px), media fila más abajo: el monito viaja en medias filas."""
+    w, h = V.w, V.h
+    px = [[None] * w for _ in range(2 * h + 2)]
+    for i, k in enumerate(V.cl):
+        if not k.px or k.ch not in "█▀▄":
+            continue
+        x, y = i % w, i // w
+        fondo = None if k.bg == marca else k.bg
+        arriba, abajo = {"█": (k.fg, k.fg), "▀": (k.fg, fondo), "▄": (fondo, k.fg)}[k.ch]
+        px[2 * y + 1][x], px[2 * y + 2][x] = arriba, abajo
+        k.ch, k.fg, k.bg, k.px = " ", None, marca, False
+    for y in range(h):
+        for x in range(w):
+            t, b = px[2 * y][x], px[2 * y + 1][x]
+            if not (t or b):
+                continue
+            k = V.cl[y * w + x]
+            k.b, k.px = False, True
+            if t and b:
+                k.ch, k.fg, k.bg = ("█", t, marca) if t == b else ("▀", t, b)
+            elif t:
+                k.ch, k.fg, k.bg = "▀", t, marca
+            else:
+                k.ch, k.fg, k.bg = "▄", b, marca
+
+
+#: El recuadro donde se dibuja el monito que viaja: lo que puede salirse de su caja (gestos, brinco) cabe en el margen.
+_MX, _MY = 4, 3
+
+
+def _sprite(a, tam, s, medio, fondo_tema):
+    """El monito de `a` solo (sin su signo), afinado: [(dx, dy, letra, color, fondo)] desde donde se pide dibujarlo;
+    fondo None: el de abajo. `medio`: media fila más abajo. Se dibuja en un recuadro de su tamaño, no en una pantalla
+    entera (antes _monito_encima armaba y afinaba w×h celdas en cada cuadro)."""
     import hub_paleta as P
     import hub_monitos as MON
-    V = P.Term(U.w, U.h)
+    mw, mh = MON.medidas(tam)
+    V = P.Term(mw + 2 * _MX, mh + 2 * _MY)
     marca = "#010203"
     V.fill(0, 0, V.w, V.h, marca)
-    MON.dibujar(V, a, x, y, tam, s=s, st="libre", signo=False)
+    MON.dibujar(V, a, _MX, _MY, tam, s=s, st="libre", signo=False)
     V.flat()
+    if medio:
+        _bajar_medio(V, marca)
     sin_fondo = {i for i, k in enumerate(V.cl) if k.px and k.bg == marca}
     P.afinar(V, fondo_tema)
-    for i, k in enumerate(V.cl):
-        if k.px:
-            d = U.cl[i]
-            d.ch, d.fg, d.b, d.px = k.ch, k.fg, k.b, True
-            if i not in sin_fondo:
-                d.bg = k.bg
+    return [(i % V.w - _MX, i // V.w - _MY, k.ch, k.fg, None if i in sin_fondo else k.bg)
+            for i, k in enumerate(V.cl) if k.px]
 
 
-def entrada(Ti, Tf, a, edad, desde=None, fondo_tema=None, s=None):
-    """Un cuadro de la entrada a S-1, a `edad` s de apretar «Sesiones». `Ti`: lo que se veía y `Tf`: S-1, los dos
-    crudos (sin P-3); `desde`: (x, y, tam) del monito en `Ti` (None: aparece en su lugar). → Term afinado una sola
-    vez, con las zonas de S-1 (un clic a media entrada ya es de S-1)."""
-    import hub_paleta as P
-    import hub_bloque as B
-    import hub_monitos as MON
-    w, h = Tf.w, Tf.h
-    U = P.Term(w, h)
-    U.fill(0, 0, w, h, B.BG)
-    hasta = getattr(Tf, "monito", None)
-    if hasta is None or edad >= ENTRADA_S or Ti is None or (Ti.w, Ti.h) != (w, h):
-        _copia(U, Tf)
-        P.afinar(U, fondo_tema)
-    elif edad < VIAJE_S:
-        p = max(0.0, edad / VIAJE_S)
-        _copia(U, Ti)
-        xf, yf, tam = hasta
-        if desde:
+def _firma_datos(d):
+    """Lo que cambia la imagen de S-1 en `d` (no su reloj: el monito de S-1 se queda en su cuadro durante la entrada; y
+    «hace X» cambia por minuto)."""
+    return repr(sorted((k, int(v // 60) if k == "ahora" and isinstance(v, (int, float)) else v)
+                       for k, v in d.items() if k != "t"))
+
+
+class Entrada:
+    """Lo que no cambia en toda una entrada, armado y afinado UNA vez: lo que se veía (con el lugar del monito vacío)
+    como tabla de celdas e índices, y S-1 como filas. Cada cuadro solo apaga la tabla (unos cuantos colores), elige
+    filas enteras y pega el monito."""
+
+    def __init__(self, clave, w, h, fondo_tema, Ti, desde):
+        import hub_paleta as P
+        import hub_bloque as B
+        import hub_monitos as MON
+        self.clave, self.w, self.h, self.fondo_tema = clave, w, h, fondo_tema
+        self.cortada = False
+        self.paso = cuadro_s()
+        self.apaga_cps = min(APAGA_CPS, cps())
+        #: El primer cuadro tarda (arma todo esto): el hueco hasta el segundo cuenta como UN cuadro (desfase), para que
+        #: el monito no brinque un tramo al empezar. Con el reloj de las pruebas (que no corre solo) también vale.
+        self.t1, self.desfase, self.medido = None, 0.0, False
+        self.fondo = P._colores_afinados(None, B.BG, False, fondo_tema)[1]
+        self.vacia = [(" ", None, self.fondo, False, False)] * w
+        self.desde, self.ini = desde, None
+        self.tf_firma = self.tf_tam = None
+        self._apagada = (None, None)
+        if Ti is None or (Ti.w, Ti.h) != (w, h):
+            return
+        if desde:                                     # su lugar de antes (y su signo), vacío
             xi, yi, ti = desde
             mw, mh = MON.medidas(ti)
-            for j in range(max(0, yi - 3), min(h, yi + mh + 1)):     # su lugar de antes (y su signo), vacío
-                fondo_j = U.cl[j * w + max(0, xi - 3)].bg
+            for j in range(max(0, yi - 3), min(h, yi + mh + 1)):
+                fondo_j = Ti.cl[j * w + max(0, xi - 3)].bg
                 for i in range(max(0, xi - 2), min(w, xi + mw + 2)):
-                    k = U.cl[j * w + i]
+                    k = Ti.cl[j * w + i]
                     k.ch, k.px, k.bg = " ", False, fondo_j
+        P.afinar(Ti, fondo_tema)
+        filas, self.ini_fm = _filas(Ti)
+        indice = {}
+        self.ini = [[indice.setdefault(c, len(indice)) for c in fila] for fila in filas]
+        self.tabla = sorted(indice, key=indice.get)
+        self.fgs = {c[1] for c in self.tabla} | {c for d in self.ini_fm for c in d.values()}
+        self.bgs = {c[2] for c in self.tabla}
+
+    def cortar(self):
+        """La entrada ya no va (terminó, o la ventana cambió de tamaño): suelta lo armado."""
+        self.cortada = True
+        self.ini = self.tabla = self.fin = self.fin_fm = self.ini_fm = None
+        self._apagada, self._mezclas = (None, None), {}
+
+    def reloj(self, edad):
+        """`edad` (la del reloj del hub) → la de la animación (menos el desfase del primer cuadro)."""
+        if self.t1 is None:
+            self.t1 = edad
+        elif not self.medido and edad > self.t1:
+            # (con tope: un hueco más largo no es el primer cuadro lento, es que el hub no pintó; ahí la entrada sigue
+            # su reloj y, si ya pasó, se ve S-1 completa)
+            self.desfase, self.medido = min(DESFASE_MAX_S, max(0.0, edad - self.t1 - self.paso)), True
+        return edad - self.desfase
+
+    def final(self, d, pantalla_):
+        """S-1 crudo (`pantalla_()`), solo si cambiaron sus datos `d`; y afinado una vez, como filas."""
+        f = _firma_datos(d)
+        if f != self.tf_firma:
+            import hub_paleta as P
+            Tf = pantalla_()
+            self.tf_firma, self.tf_tam = f, (Tf.w, Tf.h)
+            self.zonas, self.hasta = list(Tf.zonas), getattr(Tf, "monito", None)
+            P.afinar(Tf, self.fondo_tema)
+            self.fin, self.fin_fm = _filas(Tf)
+            self.fin_y = max((y + 1 for y, fila in enumerate(self.fin) if fila != self.vacia), default=0)
+            self._mezclas = {}
+
+    def _apagar(self, nivel):
+        """Lo de antes apagado a `nivel` (0-1: nada-todo), como filas: unos cuantos colores, no uno por celda."""
+        if self._apagada[0] == nivel:
+            return self._apagada[1]
+        import hub_paleta as P
+        f = self.fondo
+        cf = {c: P.mix(c or P.T_FG, f, nivel) for c in self.fgs}
+        cb = {c: P.mix(c or f, f, nivel) for c in self.bgs}
+        tab = [(ch, cf[fg], cb[bg], b, px) for ch, fg, bg, b, px in self.tabla]
+        filas = [list(map(tab.__getitem__, fila)) for fila in self.ini]
+        fm = [{x: cf[c] for x, c in d.items()} if d else d for d in self.ini_fm]
+        self._apagada = (nivel, (filas, fm))
+        return filas, fm
+
+    def _mezcla(self, y, n):
+        """La fila `y` de S-1 a n/NIVELES de su color (lo demás, el fondo; los pixeles del monito, enteros)."""
+        if n >= NIVELES:
+            return self.fin[y], self.fin_fm[y]
+        r = self._mezclas.get((y, n))
+        if r is None:
+            import hub_paleta as P
+            f, k = self.fondo, 1 - n / float(NIVELES)
+            cf, cb = {}, {}
+            fila = []
+            for ch, fg, bg, b, px in self.fin[y]:
+                if px:
+                    fila.append((ch, fg, bg, b, px))
+                elif n == 0:
+                    fila.append(self.vacia[0])
+                else:
+                    if fg not in cf:
+                        cf[fg] = P.mix(fg or P.T_FG, f, k)
+                    if bg not in cb:
+                        cb[bg] = P.mix(bg or f, f, k)
+                    fila.append((ch, cf[fg], cb[bg], b, px))
+            if fila == self.vacia:
+                fila = self.vacia
+            fm = {x: P.mix(c, f, k) for x, c in self.fin_fm[y].items()} if n else {}
+            r = self._mezclas[(y, n)] = (fila, fm)
+        return r
+
+    def cuadro(self, edad, a, s):
+        """El cuadro de la entrada a `edad` s (un Cuadro con las zonas de S-1: un clic a media entrada ya es de S-1)."""
+        import hub_monitos as MON
+        w, h, hasta = self.w, self.h, self.hasta
+        if edad < VIAJE_S:
+            pasos = max(1, int(round(VIAJE_S * self.apaga_cps)) - 1)      # el apagado, en pasos de 1/apaga_cps s
+            filas, fm = self._apagar(0.3 + 0.7 * min(1.0, int(edad * self.apaga_cps) / float(pasos)))
+            filas = list(filas)
+            xf, yf, tam = hasta
+            xi, yi = (self.desde[0], self.desde[1]) if self.desde else (xf, yf)
+            e = VIAJE_CURVA(max(0.0, edad / VIAJE_S))
+            x = int(round(xi + (xf - xi) * e))
+            yy = int(round(2 * (yi + (yf - yi) * e)))                     # en medias filas (sus pixeles)
+            copias = {}
+            for dx, dy, ch, fg, bg in _sprite(a, tam, s, yy % 2, self.fondo_tema):
+                cx, cy = x + dx, yy // 2 + dy
+                if 0 <= cx < w and 0 <= cy < h:
+                    fila = copias.get(cy)
+                    if fila is None:
+                        fila = copias[cy] = filas[cy] = list(filas[cy])
+                    viejo = fila[cx]
+                    fila[cx] = (ch, fg, viejo[2] if bg is None else bg, False, True)
         else:
-            xi, yi = xf, yf
-        P.afinar(U, fondo_tema)
-        apaga = min(1.0, 0.3 + 0.7 * p)                  # lo de antes se apaga (después de afinar: el contraste del
-        fondo = P._colores_afinados(None, B.BG, False, fondo_tema)[1]   # texto no lo vuelve a encender)
-        for k in U.cl:
-            k.fg, k.bg = P.mix(k.fg or P.T_FG, fondo, apaga), P.mix(k.bg or fondo, fondo, apaga)
-        e = 1 - (1 - p) ** 2
-        _monito_encima(U, a, int(round(xi + (xf - xi) * e)), int(round(yi + (yf - yi) * e)), tam, s, fondo_tema)
-    else:
-        q = min(1.0, (edad - VIAJE_S) / CASCADA_S)
-        ya = hasta[1] + MON.medidas(hasta[2])[1] + 2                 # la cabeza de S-1 (el monito y su texto)
-        _copia(U, Tf, 0, ya + int(round((h - ya) * q)))
-        P.afinar(U, fondo_tema)
-    U.zonas = list(Tf.zonas)
-    U.monito = hasta
-    return U
+            q = min(1.0, (edad - VIAJE_S) / CASCADA_S)
+            ya = min(h, hasta[1] + MON.medidas(hasta[2])[1] + 2)          # la cabeza de S-1 (el monito y su texto)
+            fin_y = max(ya, self.fin_y)
+            corte = ya + (fin_y + BORDE - ya) * CASCADA_CURVA(q)
+            n_cab = int(round(min(1.0, q / CABEZA_Q) * NIVELES))
+            filas, fm = [], []
+            for y in range(h):
+                if y < ya:
+                    n = n_cab
+                elif y >= fin_y:
+                    n = NIVELES
+                else:
+                    n = int(round(max(0.0, min(1.0, (corte - y) / BORDE)) * NIVELES))
+                f, m = self._mezcla(y, n)
+                filas.append(f)
+                fm.append(m)
+        U = _clase_cuadro()(w, h, filas, fm)
+        U.zonas = list(self.zonas)
+        U.monito = hasta
+        return U
+
+
+_ENTRADA = []
+
+
+def _clave(v):
+    return v.get("entrada") or (v["t0"], v.get("agente"))
+
+
+def _de(v):
+    """La Entrada armada para la S-1 `v`, si es de ella."""
+    E = _ENTRADA[0] if _ENTRADA else None
+    return E if E is not None and E.clave == _clave(v) else None
+
+
+def entrando(v, t):
+    """¿Va la entrada de la S-1 `v` (la de la instantánea del hub) en el instante `t`? Mientras va, el hub pide un
+    cuadro cada cuadro_s(); si la ventana cambió de tamaño a media entrada, ya no."""
+    if not v or v.get("quieto"):
+        return False
+    E = _de(v)
+    if E is not None and E.cortada:
+        return False
+    return 0 <= (t or 0) - v["t0"] - (E.desfase if E is not None else 0.0) < ENTRADA_S
+
+
+def olvidar_entrada():
+    """Suelta lo armado para la última entrada."""
+    del _ENTRADA[:]
+
+
+def entrada_hub(v, w, h, t, antes, pantalla_, a, fondo_tema=None, s=None):
+    """Un cuadro de la entrada a S-1 en el hub a la hora `t` del hub, o None si no va (se pinta S-1 completa). `v`: la
+    S-1 de la instantánea (sus datos `d`, `t0` y la `entrada`: otra en cada una); `antes()` → (Ti, desde): lo que se
+    veía, crudo, y dónde estaba el monito (None si no se ve); `pantalla_()` → S-1 cruda. Lo que se veía se arma UNA vez
+    por entrada; S-1, una vez y otra solo si cambian sus datos (llegó la lista, moviste la elección). Si la ventana
+    cambia de tamaño a media entrada, la entrada termina ahí (la imagen completa de S-1)."""
+    edad = (t or 0) - v["t0"]
+    E = _de(v)
+    if E is None:
+        if not 0 <= edad < ENTRADA_S:
+            return None
+        try:
+            Ti, desde = antes()
+        except Exception:
+            Ti, desde = None, None
+        E = Entrada(_clave(v), w, h, fondo_tema, Ti, desde)
+        _ENTRADA[:] = [E]
+        if E.ini is None:
+            E.cortar()
+    elif not E.cortada and (E.w, E.h, E.fondo_tema) != (w, h, fondo_tema):
+        E.cortar()
+    if E.cortada:
+        return None
+    edad = E.reloj(edad)
+    if not 0 <= edad < ENTRADA_S:
+        E.cortar()                                    # terminó
+        return None
+    E.final(v["d"], pantalla_)
+    if E.hasta is None or E.tf_tam != (w, h):           # S-1 sin su monito (ventana chica): sin entrada
+        E.cortar()
+        return None
+    return E.cuadro(edad, a, s)
 
 
 # ── la pantalla viva (en /dev/tty, con su mouse) ──────────────────────────────

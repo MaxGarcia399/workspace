@@ -1,0 +1,90 @@
+/* ================= la pizarra (P5-a «pizarrón afinado» · P3-c ☀/☾ · P2-a «Sigue») =================
+   El diseño de los bocetos v3 (.pz, .pz.cl, .pz.os) con lo afinado de la v4 (.pz.d-a: el título dentro, «<Agente> te
+   explica», flechas y números del color del agente) y la regla de la v6 (.pz6): las cajas se encogen en su fila
+   (min-width: 0) y una palabra larga se parte dentro de su caja: el texto nunca se sale. Las medidas que usa el
+   acomodo (20_acomodar.js · M) salen de aquí: si cambian aquí, cambian allá.
+   Se anima solo con transform y opacity. */
+html.wsp-app,body.wsp-app{margin:0;padding:0;background:transparent;overflow:hidden;font:14px/1.4 var(--sans);-webkit-font-smoothing:antialiased}
+#wsp{position:absolute;left:16px;top:16px}
+/* lo de base, sin peso (:where): que no le gane a ninguna regla de la pizarra */
+:where(#wsp) *{box-sizing:border-box;margin:0;padding:0}
+:where(#wsp) button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.pz{--k:#b9a7ff;--ink:#1b1530;width:360px;border-radius:18px;overflow:hidden;font-size:14px;line-height:1.4;
+  box-shadow:0 4px 12px rgba(0,0,0,.2),0 1px 3px rgba(0,0,0,.16);animation:pzEntra .24s var(--ease) both}
+@keyframes pzEntra{from{opacity:0;transform:translateY(6px) scale(.985)}}
+@keyframes pzPaso{from{opacity:0;transform:translateX(10px)}}
+@keyframes pzPasoAtras{from{opacity:0;transform:translateX(-10px)}}
+
+/* la cabecera: su monito chico · «<Agente> te explica · N de M» · ☀/☾ · ✕ */
+.pz .pzc{display:flex;align-items:center;gap:6px;padding:10px 12px;font-weight:700;font-size:13px;height:46px}
+.pz .pzc .mono{flex:none;margin-right:2px}
+.pz .quien{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pz .quien em{font-style:normal;color:var(--k)}
+.pz .quien .cuenta{font-weight:600;opacity:.7}
+.pz .md,.pz .pzx{flex:none;width:26px;height:26px;border-radius:8px;display:grid;place-items:center}
+.pz .md svg,.pz .pzx svg{width:15px;height:15px;display:block}
+
+/* el pizarrón */
+.pz .lz{margin:0 10px;border-radius:12px;padding:14px;min-height:96px;overflow:hidden}
+.pz .lz h5{margin:0 0 12px;font-size:17px;font-weight:700;line-height:1.25;letter-spacing:-.01em;overflow-wrap:anywhere;word-break:break-word}
+.pz .lz .va{animation:pzPaso .2s var(--ease) both}.pz .lz .va.atras{animation-name:pzPasoAtras}
+.pz .bx{border-radius:14px;padding:9px 11px;line-height:1.35;min-width:0;overflow-wrap:anywhere;word-break:break-word}
+.pz .bx b{display:flex;align-items:center;gap:7px;margin-bottom:2px;font-size:13px;font-weight:700}
+.pz .bx b .bt{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;word-break:break-word}
+.pz .bx .dd{font-size:12.5px;overflow-wrap:anywhere;word-break:break-word}
+.pz .nm{width:21px;height:21px;border-radius:50%;display:grid;place-items:center;font-size:11.5px;font-weight:800;flex:none;line-height:1}
+/* en fila (cada caja de 120 o más) o apiladas */
+.pz .fila{display:flex;align-items:stretch;gap:6px}
+.pz .fila .bx{flex:1 1 0;min-width:0}
+.pz .pila{display:flex;flex-direction:column;gap:6px}
+.pz .ar{flex:none;align-self:center;width:18px;height:12px;display:block}
+.pz .ar svg{display:block;width:18px;height:12px}
+.pz .pila .ar{transform:rotate(90deg)}
+/* lista numerada */
+.pz .ls{list-style:none;display:grid;gap:7px}
+.pz .ls li{display:flex;gap:9px;align-items:flex-start;min-width:0}
+.pz .ls .lt{flex:1 1 auto;min-width:0;padding-top:1px;overflow-wrap:anywhere;word-break:break-word}
+/* comparar: dos columnas parejas */
+.pz .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:stretch}
+.pz .cols ul{margin:6px 0 0;padding-left:18px}
+.pz .cols li{margin:3px 0;overflow-wrap:anywhere;word-break:break-word}
+/* la nota y lo resaltado */
+.pz .nt{font-size:14px}
+.pz .resal{padding:1px 4px;border-radius:5px;font-weight:700;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+
+/* abajo: los puntitos, «Atrás» y «Sigue» (o «Listo») */
+.pz .pp{display:flex;align-items:center;gap:8px;padding:9px 12px 11px;font-size:12.5px;height:48px}
+.pz .pts{display:flex;gap:5px;margin-right:auto}
+.pz .pts i{width:7px;height:7px;border-radius:50%;display:inline-block;transition:transform .2s var(--ease)}
+.pz .pts i.on{transform:scale(1.25)}
+.pz .pp button{border-radius:8px;padding:5px 11px;font-size:12.5px;font-weight:700;white-space:nowrap}
+.pz .pp .at.no{visibility:hidden}
+
+/* ☀ clara */
+.pz.cl{background:#fbfaf7;color:#24232b;border:1px solid #e3e0d8}
+.pz.cl .lz{background:radial-gradient(circle,#d6d2c8 1.1px,transparent 1.4px) 0 0/16px 16px,#fbfaf7;border:1px solid #ece9e1}
+.pz.cl .bx{background:color-mix(in srgb,var(--k) 20%,#fff);border:1.5px solid color-mix(in srgb,var(--k) 70%,#000 6%);
+  box-shadow:0 4px 0 color-mix(in srgb,var(--k) 45%,transparent),0 8px 18px #0000000d}
+.pz.cl .nm{background:color-mix(in srgb,var(--k) 85%,#000 10%);color:var(--ink)}
+.pz.cl .quien em,.pz.cl .ar{color:color-mix(in srgb,var(--k) 75%,#000)}
+.pz.cl .md,.pz.cl .pzx{color:#6b6a75}.pz.cl .md{background:#efece5}
+.pz.cl .pp button{background:#24232b;color:#fff}.pz.cl .pp .at{background:#efece5;color:#24232b}
+.pz.cl .pts i{background:#d9d5cc}.pz.cl .pts i.on{background:color-mix(in srgb,var(--k) 75%,#000)}
+.pz.cl .resal{background:color-mix(in srgb,var(--k) 45%,#fff)}
+/* ☾ oscura */
+.pz.os{background:#1b1c24;color:#ecebf3;border:1px solid #3a3c4c}
+.pz.os .lz{background:radial-gradient(circle,#34364a 1.1px,transparent 1.4px) 0 0/16px 16px,#15161c;border:1px solid #262833}
+.pz.os .bx{background:color-mix(in srgb,var(--k) 14%,#23242d);border:1.5px solid color-mix(in srgb,var(--k) 65%,transparent);
+  box-shadow:0 4px 0 color-mix(in srgb,var(--k) 35%,transparent)}
+.pz.os .nm{background:var(--k);color:var(--ink)}
+.pz.os .quien em,.pz.os .ar{color:var(--k)}
+.pz.os .md,.pz.os .pzx{color:#9a9bb0}.pz.os .md{background:#2c2e39}
+.pz.os .pp button{background:var(--k);color:var(--ink)}.pz.os .pp .at{background:#2c2e39;color:#ecebf3}
+.pz.os .pts i{background:#3a3c4c}.pz.os .pts i.on{background:var(--k)}
+.pz.os .resal{background:color-mix(in srgb,var(--k) 35%,transparent)}
+
+/* para verla sin la app (capturas): un escritorio de fondo */
+html.wsp-demo,body.wsp-demo{height:100%;background:radial-gradient(900px 600px at 70% 80%,#3b2f6e 0%,transparent 65%),linear-gradient(160deg,#1d2030,#121320)}
+html.wsp-demo.wsp-claro,body.wsp-demo.wsp-claro{background:radial-gradient(900px 600px at 70% 80%,#d9d2f5 0%,transparent 65%),linear-gradient(160deg,#eef0f6,#dfe2ec)}
+.wsp-demo #wsp{left:50%;top:50%;transform:translate(-50%,-50%)}
+@media (prefers-reduced-motion:reduce){.pz,.pz .lz .va{animation:none}}

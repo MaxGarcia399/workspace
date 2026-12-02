@@ -27,7 +27,8 @@
 .wsmv-tarjeta .wsmv-b.p{background:var(--c);color:var(--acx)}
 .wsmv-tarjeta.nota{color:var(--tx2);font-size:12.5px;padding:8px 12px}
 .wsmv-avance{height:6px;margin-top:9px;border-radius:3px;background:#26262b;overflow:hidden}
-.wsmv-avance i{display:block;height:100%;width:0;border-radius:3px;background:var(--c);transition:width .3s var(--ease)}
+.wsmv-avance i{display:block;height:100%;width:100%;border-radius:3px;background:var(--c);transform-origin:0 50%;transform:scaleX(0);
+  transition:transform .3s var(--ease)}
 .wsmv-avance.sin i{width:35%;animation:wsmv-va 1.2s ease-in-out infinite}
 @keyframes wsmv-va{0%{transform:translateX(-110%)}100%{transform:translateX(300%)}}
 .wsmv-pie{padding:6px 6px 0;font-size:11.5px;color:#f2a39a}
@@ -40,5 +41,114 @@
 .wsmv-onda i:nth-child(2),.wsmv-onda i:nth-child(6){height:8px}
 .wsmv-onda i:nth-child(3),.wsmv-onda i:nth-child(5){height:11px}
 .wsmv-oye .wsmv-onda{display:flex}
-.wsmv-oye .ray7,.wsmv-oye .wsm-pista{visibility:hidden}
-@media (prefers-reduced-motion:reduce){.wsmv-mic,.wsmv-mic .wsmv-barras i,.wsmv-onda i{transition:none}.wsmv-mic.espera svg,.wsmv-avance.sin i{animation:none}}
+.wsmv-oye .ray7{visibility:hidden}
+
+/* V5 · hablar y mandar, diseño S4 (decidido 28-nov · Companero_Diseno_Decidido_v1 §6; referencia: Pantalla_Real_v2,
+   «Hablar y mandar», S4): un globo que le sale al nido, del color del agente al 20 %, con su colita hacia el nido, su
+   nombre y el nivel de tu voz; lo que dices (3 renglones, lo último en su color); «Suelta para mandar» y la cuenta de
+   1.5 s; luego la píldora «✓ Mandado a …». El nido escucha con su borde de color y un halo que respira. V0 (ajuste):
+   sin texto, una píldora chica con el nivel y «Te escucho». Solo se anima transform y opacity. */
+.wsmv-globito{position:relative;width:min(330px,calc(100vw - 28px));padding:11px 14px 10px;border-radius:18px 18px 6px 18px;
+  background:color-mix(in srgb,var(--c) 20%,#1b1c24);border:1px solid color-mix(in srgb,var(--c) 50%,transparent);
+  box-shadow:0 10px 24px -6px rgba(0,0,0,.6);color:#ecebf3;transform-origin:calc(100% - 50px) 100%;animation:wsmv-sube var(--wsm-entra) var(--wsm-resorte) both}
+.wsmv-globito[hidden]{display:none}
+/* se va como llegó, más corto (lo quita WSM.salir: deja su hueco y se desvanece en su lugar); antes desaparecía de golpe */
+.wsmv-globito.sale{animation:wsmv-baja var(--wsm-sale) var(--wsm-cae) forwards;pointer-events:none}
+/* crece desde su colita (en medio del nido) */
+.wsm.izq .wsmv-globito{transform-origin:50px 100%}
+.wsm.arriba .wsmv-globito{transform-origin:calc(100% - 50px) 0}
+.wsm.arriba.izq .wsmv-globito{transform-origin:50px 0}
+.wsm .wsmv-globito.v0{transform-origin:100% 50%}
+.wsm.izq .wsmv-globito.v0{transform-origin:0 50%}
+/* su colita, hacia el nido (en medio del nido: 100 de ancho) */
+.wsmv-globito.s4::after{content:"";position:absolute;right:44px;bottom:-7px;width:12px;height:12px;
+  background:color-mix(in srgb,var(--c) 20%,#1b1c24);border:solid color-mix(in srgb,var(--c) 50%,transparent);
+  border-width:0 1px 1px 0;transform:rotate(45deg)}
+.wsm.izq .wsmv-globito.s4{border-radius:18px 18px 18px 6px}
+.wsm.izq .wsmv-globito.s4::after{right:auto;left:44px}
+.wsm.arriba .wsmv-globito.s4{border-radius:18px 6px 18px 18px}
+.wsm.arriba.izq .wsmv-globito.s4{border-radius:6px 18px 18px 18px}
+.wsm.arriba .wsmv-globito.s4::after{bottom:auto;top:-7px;border-width:1px 0 0 1px}
+.wsmv-globito .wsmv-g-cab{display:flex;align-items:center;gap:8px;margin-bottom:4px;font-size:12.5px}
+.wsmv-globito .wsmv-g-cab b{color:var(--c);font-weight:650}
+/* lo que dices: los últimos 3 renglones (lo de antes se va por arriba), cada palabra entra sola */
+.wsmv-globito .wsmv-g-txt{display:flex;flex-direction:column;justify-content:flex-end;max-height:calc(3 * 1.42em);overflow:hidden;
+  font-size:15px;line-height:1.42;color:#fff;word-wrap:break-word}
+.wsmv-globito .wsmv-g-txt.vacio::before{content:"Te escucho…";color:#c9c8d6;opacity:.75}
+.wsmv-w{animation:wsmv-w .25s ease-out both}
+.wsmv-w.nueva{color:var(--c)}
+.wsmv-globito .wsmv-g-pie{display:flex;align-items:center;gap:10px;margin-top:4px;font-size:11.5px;color:#c9c8d6}
+.wsmv-globito .wsmv-g-pie span{flex:1;min-width:0}
+.wsmv-globito .wsmv-b{flex:none;padding:3px 10px;border-radius:999px;font:650 11.5px var(--sans);
+  background:color-mix(in srgb,var(--c) 22%,#22232c);color:#ecebf3;transition:transform .15s var(--ease)}
+.wsmv-globito .wsmv-b:hover{transform:translateY(-1px)}
+.wsmv-globito .wsmv-b[hidden]{display:none}
+/* Fable 6 · lo que tienes enfrente, como chip con su ✕ (lo quitas antes de soltar; sin chip, no viaja) */
+.wsmv-globito .wsmv-g-ctx{display:flex;align-items:center;gap:4px;max-width:100%;height:24px;margin-top:6px;padding:0 3px 0 9px;
+  border-radius:999px;background:#0000002e;border:1px solid color-mix(in srgb,var(--c) 30%,transparent);font-size:12px;color:#dcdbe6}
+.wsmv-globito .wsmv-g-ctx[hidden]{display:none}
+.wsmv-globito .wsmv-g-ctx span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wsmv-globito .wsmv-cx{flex:none;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;color:#dcdbe6;
+  background:transparent;transition:background-color .15s}
+.wsmv-globito .wsmv-cx:hover{background:#ffffff1f}
+.wsmv-globito .wsmv-cx svg{width:11px;height:11px}
+.wsmv-globito.v0 .wsmv-g-ctx,.wsmv-globito.nota .wsmv-g-ctx{display:none}
+/* Fable 8 · la primera vez que mantener ⌥ ⌘ (o el clic) manda: una línea con su enlace (una sola vez) */
+.wsmv-globito .wsmv-g-aviso{margin-top:6px;font-size:12px;line-height:1.4;color:#dcdbe6}
+.wsmv-globito .wsmv-g-aviso[hidden]{display:none}
+.wsmv-globito.v0 .wsmv-g-aviso,.wsmv-globito.nota .wsmv-g-aviso{display:none}
+.wsmv-enlace{padding:0;background:none;border:0;font:inherit;color:var(--c);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.wsmv-globito .wsmv-g-nota{display:none;font-size:12.5px;line-height:1.45;color:#dcdbe6}
+.wsmv-globito.nota .wsmv-g-nota{display:block}
+.wsmv-globito.nota .wsmv-g-cab,.wsmv-globito.nota .wsmv-g-txt,.wsmv-globito.nota .wsmv-g-pie{display:none}
+/* el nivel de tu voz: barritas (transform scaleY, nunca height); quietas en cuanto sueltas */
+.wsmv-niv{display:inline-flex;gap:2px;align-items:center;height:12px}
+.wsmv-niv i{width:3px;height:12px;border-radius:2px;background:var(--c);transform-origin:center;transform:scaleY(.3);transition:transform .09s linear}
+.wsmv-globito.oye .wsmv-niv i{transform:scaleY(calc(.25 + var(--n,0) * .75 * var(--k,1)))}
+.wsmv-niv i:nth-child(1){--k:.55}.wsmv-niv i:nth-child(2){--k:.85}.wsmv-niv i:nth-child(4){--k:.75}.wsmv-niv i:nth-child(5){--k:.5}
+.wsmv-globito.s4 .wsmv-niv i:nth-child(5){display:none}
+/* la cuenta de 1.5 s: una línea delgada que se vacía (en el globo y en la tarjeta de la caja) */
+.wsmv-cuenta{height:2px;margin-top:6px;border-radius:2px;background:#ffffff26;overflow:hidden}
+.wsmv-cuenta[hidden]{display:none}
+.wsmv-cuenta i{display:block;height:100%;width:100%;border-radius:2px;background:var(--c);transform-origin:left;transform:scaleX(1)}
+.wsmv-cuenta.va i{animation:wsmv-vacia var(--espera,1.5s) linear forwards}
+.wsmv-tarjeta.manda{border-color:color-mix(in srgb,var(--c) 45%,#2b2b31)}
+.wsmv-tarjeta.manda p{color:var(--tx2)}
+/* V0 · sin texto: una píldora chica junto al nido, con el nivel y «Te escucho» */
+.wsm .wsmv-globito.v0{position:absolute;right:110px;bottom:44px;width:auto;display:flex;align-items:center;gap:10px;padding:8px 14px;
+  border-radius:999px;background:color-mix(in srgb,var(--c) 16%,#14151b);border-color:color-mix(in srgb,var(--c) 45%,transparent);
+  font-size:13px;white-space:nowrap}
+.wsm.izq .wsmv-globito.v0{right:auto;left:110px}
+.wsm.arriba .wsmv-globito.v0{bottom:auto;top:44px}
+.wsmv-globito.v0 .wsmv-g-cab{margin:0}
+.wsmv-globito.v0 .wsmv-g-cab b,.wsmv-globito.v0 .wsmv-g-txt{display:none}
+.wsmv-globito.v0 .wsmv-niv{height:16px}.wsmv-globito.v0 .wsmv-niv i{height:16px;width:3.5px}
+.wsmv-globito.v0 .wsmv-g-pie{margin:0;font-size:13px;color:#ecebf3}
+.wsmv-globito.v0 .wsmv-cuenta{position:absolute;left:14px;right:14px;bottom:4px;margin:0}
+.wsmv-globito.v0 .wsmv-g-nota{white-space:normal;max-width:260px}
+/* la píldora del final, junto al nido: «✓ Mandado a …» (o, gris, «Quedó en la caja, sin mandar»); se va sola */
+.wsm .wsmv-fin{position:absolute;right:110px;bottom:44px;display:flex;gap:6px;align-items:center;padding:6px 12px;border-radius:999px;
+  background:color-mix(in srgb,var(--c) 18%,#15161c);border:1px solid color-mix(in srgb,var(--c) 45%,transparent);color:#ecebf3;
+  font-size:13px;white-space:nowrap;pointer-events:none;animation:wsmv-fin 2.3s ease both}
+.wsm .wsmv-fin[hidden]{display:none}
+.wsmv-fin:not(.bien){--c:#9a9bb0}
+.wsm.izq .wsmv-fin{right:auto;left:110px}
+.wsm.arriba .wsmv-fin{bottom:auto;top:44px}
+.wsmv-fin .wsmv-ok{width:14px;height:14px;flex:none;fill:none;stroke:var(--c);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+/* el nido escucha: su borde de su color y un halo que respira (dos anillos: scale y opacity); al soltar se detiene */
+.wsm-nido.wsmv-oye{border-color:var(--c)}
+.wsmv-halo{position:absolute;inset:-1px;border-radius:28px;pointer-events:none;opacity:0;transition:opacity .2s}
+.wsmv-halo i{position:absolute;inset:0;border-radius:inherit;border:2px solid var(--c);opacity:0}
+.wsmv-oye .wsmv-halo{opacity:1}
+.wsmv-oye .wsmv-halo i{animation:wsmv-halo 1.6s ease-out infinite}
+.wsmv-oye .wsmv-halo i:nth-child(2){animation-delay:.8s}
+/* (crece 16 %: cabe en el margen de 14 pt del panel, sin cortarse en línea recta) */
+@keyframes wsmv-halo{from{transform:scale(1);opacity:.7}to{transform:scale(1.16);opacity:0}}
+@keyframes wsmv-vacia{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+@keyframes wsmv-sube{from{opacity:0;transform:translateY(calc(8px * var(--dy,1))) scale(.96)}}
+@keyframes wsmv-baja{to{opacity:0;transform:translateY(calc(6px * var(--dy,1))) scale(.97)}}
+@keyframes wsmv-w{from{opacity:0}}
+@keyframes wsmv-fin{0%{opacity:0;transform:translateX(6px)}10%{opacity:1;transform:none}85%{opacity:1}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.wsmv-mic,.wsmv-mic .wsmv-barras i,.wsmv-onda i,.wsmv-niv i{transition:none}
+  .wsmv-mic.espera svg,.wsmv-avance.sin i,.wsmv-globito,.wsmv-globito.sale,.wsmv-w{animation:none}
+  .wsmv-oye .wsmv-halo i{animation:none;opacity:.5}}

@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
-"""WORKSPACE · localhost_web — la página local de Workspace (esqueleto, SOLO LECTURA).
+"""WORKSPACE · localhost_web — el servidor local de Workspace (el backend que comparten el hub y el Compañero).
 
-Un servidor stdlib que sirve la página en tu propia máquina:
+Un servidor stdlib en tu propia máquina:
 
   · solo escucha en 127.0.0.1, en un puerto libre;
-  · la llave es nueva en cada arranque: entra por el link (`/?k=<llave>`), el
-    servidor la guarda en una cookie HttpOnly + SameSite=Strict y manda a `/`
-    sin la llave en la URL (no queda en historial ni en logs);
+  · la llave es nueva en cada arranque y va en la cookie `ws_llave` de cada petición (el hub y el Compañero la leen
+    de <estado>/web/servidor.json, privado: localhost_fondo);
   · reusa el guard del dashboard (Host contra DNS-rebinding, Origin en POST) y
     su CSP estricta; nunca emite cabeceras CORS;
   · cada endpoint entrega una LISTA BLANCA de campos (jamás un dict crudo: ni
-    rutas del disco, ni notas privadas, ni secretos);
-  · lo único que escribe es apagarse (`POST /api/apagar`).
+    rutas del disco, ni notas privadas, ni secretos).
 
-Aún no está enganchada al hub: `serve()` lo arranca a mano. Ver
-`web/localhost/` para la página (hoy con datos de ejemplo).
+Plan v3 (28-nov-2026): la página del navegador se apartó (tag `aparte/pagina-navegador-2026-11-28`). Aquí ya no se
+sirve ninguna página: ni `/`, ni `/index.html`, `/nuevo`, `/clasico`, ni la entrada `/?k=<llave>`; solo /api.
+`serve()` (o `workspace web`) lo prende sin abrir nada.
 """
 import hmac
 import json
@@ -25,7 +24,6 @@ import socket
 import subprocess
 import sys
 import threading
-import webbrowser
 from http.cookies import SimpleCookie
 from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -40,9 +38,6 @@ from pantalla_motor import (MAX_TURNOS, _ANSI_RE, _de_pantalla, _sin_arranques, 
 from texto_pagina import _limpio, _recorta, _sin_secretos  # noqa: E402,F401
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-WEB = os.path.join(HERE, "web", "localhost")
-FRONT = os.path.join(HERE, "web", "front")     # el front nuevo (un agente = una conversación); el de antes queda en /clasico
-
 COOKIE = "ws_llave"
 MAX_CUERPO = 4000          # tope de un mensaje de sala hacia la página
 MAX_MENSAJES = 50          # por sala
@@ -54,55 +49,11 @@ MAX_ENVIO = 4000           # caracteres de un mensaje del socio
 MAX_POST = 32 * 1024       # bytes del cuerpo de cualquier POST
 MAX_POST_ARCHIVO = 1024 * 1024   # guardar un .md del cerebro desde el front nuevo (el texto mismo topa en 256 KB)
 
-# Solo estos archivos se sirven: nada de rutas armadas con la URL.
-_ESTATICOS = {
-    "/": (FRONT, "index.html", "text/html; charset=utf-8"),
-    "/index.html": (FRONT, "index.html", "text/html; charset=utf-8"),
-    "/clasico": (WEB, "index.html", "text/html; charset=utf-8"),
-    "/nuevo": (FRONT, "index.html", "text/html; charset=utf-8"),
-    "/ws-pixel.woff2": (WEB, "ws-pixel.woff2", "font/woff2"),
-    "/temas.js": (os.path.join(FRONT, "src"), "15_temas.js", "text/javascript; charset=utf-8"),
-}
-for _guia in ("primer-arranque", "hub", "motores", "actualizaciones", "privacidad"):
-    _ESTATICOS[f"/manual/es/{_guia}.md"] = (
-        os.path.join(HERE, "manual", "es"), _guia + ".md", "text/plain; charset=utf-8")
+# Plan v3: ningún archivo estático (la página del navegador se apartó): lo que no es /api es 404.
 
 
 def _idiomas():
     return {c for c, _ in i18n.available()}
-
-
-#: Idiomas en que ya está el front nuevo. En los demás (AG3-a) «/» es la página NUEVA en español, con un aviso de una
-#: línea en tu idioma (la de antes ya no se sirve: I20/I21).
-IDIOMAS_FRONT = ("es",)
-
-
-def _front_en_mi_idioma():
-    try:
-        return i18n.lang() in IDIOMAS_FRONT
-    except Exception:
-        return True
-
-
-def _clasico_a_la_vista():
-    """¿Se sirve todavía la página de antes en /clasico? Solo en una copia de desarrollo (puertas.dev), para
-    comparar; en la de un cliente, /clasico lleva a la nueva."""
-    try:
-        import puertas
-        return puertas.dev()
-    except Exception:
-        return False
-
-
-def _con_aviso_idioma(html, texto):
-    """La página nueva con su aviso de una línea (AG3-a: todavía está solo en español), con la nota de la página
-    (20_base.js `nota`) al cargar. `texto` va como JSON: nada de HTML del catálogo."""
-    if not texto or not isinstance(html, bytes):
-        return html
-    js = ("<script>window.addEventListener('load',function(){try{nota(%s,false,9000)}catch(e){}});</script>"
-          % json.dumps(str(texto)))
-    i = html.rfind(b"</body>")
-    return html[:i] + js.encode("utf-8") + html[i:] if i >= 0 else html + js.encode("utf-8")
 
 
 def _catalogo(idioma):
@@ -341,6 +292,50 @@ def _sembrar_escritorio(agente):
     brain = dict(_cerebros()).get(agente)
     return bool(brain) and sessions_registry._seed_md(brain, ESCRITORIO_NOMBRE, claude_wid=str(uuid.uuid4()),
                                                       canal=agent_brand.CANAL_ESCRITORIO)
+
+
+# ── C0 (plan Compañero v2): la conversación de TRABAJO del Compañero (sus encargos), aparte de su plática y del CLI ──
+ESCRITORIO_TRABAJO = "escritorio-trabajo"       # su slug (y su `canal:`)
+ESCRITORIO_TRABAJO_NOMBRE = "Escritorio trabajo"
+#: Los canales fijos: el nombre de su pestaña (su slug es el canal). Uno que no está aquí es un error, nunca la del CLI.
+_CANALES_FIJOS = {NAVEGADOR: NAVEGADOR_NOMBRE, ESCRITORIO: ESCRITORIO_NOMBRE,
+                  ESCRITORIO_TRABAJO: ESCRITORIO_TRABAJO_NOMBRE}
+
+
+def _pestanas_escritorio_trabajo(brain, soc):
+    """Las pestañas donde se busca la de trabajo del Compañero (ninguna tira la trae)."""
+    import agent_brand
+    return agent_brand.pestanas(brain, soc, True, trabajo=True) if soc else []
+
+
+def _sembrar_escritorio_trabajo(agente):
+    """La conversación de trabajo del Compañero se crea sola con su primer encargo, como la del escritorio: su .md con
+    `canal: escritorio-trabajo` y un id propio (el de Claude Code: su `--session-id`). True si ya quedó."""
+    import uuid
+    import agent_brand
+    import sessions_registry
+    brain = dict(_cerebros()).get(agente)
+    return bool(brain) and sessions_registry._seed_md(brain, ESCRITORIO_TRABAJO_NOMBRE, claude_wid=str(uuid.uuid4()),
+                                                      canal=agent_brand.CANAL_ESCRITORIO_TRABAJO)
+
+
+def _canal_fijo(canal):
+    """C0: el canal fijo `canal`, o ValueError (nunca el del CLI por descarte)."""
+    if canal not in _CANALES_FIJOS:
+        raise ValueError("canal desconocido: %s" % str(canal)[:60])
+    return canal
+
+
+def _pestanas_de_canal(brain, soc, canal):
+    """Las pestañas donde se busca la fija de `canal`."""
+    return {NAVEGADOR: _pestanas_web, ESCRITORIO: _pestanas_escritorio,
+            ESCRITORIO_TRABAJO: _pestanas_escritorio_trabajo}[_canal_fijo(canal)](brain, soc)
+
+
+def _sembrar_canal(agente, canal):
+    """Siembra la pestaña fija de `canal` (la primera vez). True si ya quedó."""
+    return {NAVEGADOR: _sembrar_navegador, ESCRITORIO: _sembrar_escritorio,
+            ESCRITORIO_TRABAJO: _sembrar_escritorio_trabajo}[_canal_fijo(canal)](agente)
 
 
 def _motores_de_agentes():
@@ -1326,21 +1321,23 @@ def _historial_path(brain):
 def _eventos_path(brain, slug=NAVEGADOR, canal=NAVEGADOR):
     """El historial por eventos de una conversación de la página: la de siempre o (H4-a) la de otra pestaña, por su
     slug, junto a ella (STATE/sessions/<socio>/historial/<slug>.eventos.jsonl). Con `canal` «escritorio», el de la
-    conversación del Compañero de escritorio: su propio archivo, aparte."""
-    if canal == ESCRITORIO:
+    conversación del Compañero de escritorio: su propio archivo, aparte; con «escritorio-trabajo», el de su trabajo
+    (escritorio-trabajo.eventos.jsonl). Un canal desconocido es un error (C0)."""
+    if _canal_fijo(canal or NAVEGADOR) != NAVEGADOR:
         import memoria
-        return os.path.join(memoria._carpeta_socio(brain, ESCRITORIO_NOMBRE), "historial", ESCRITORIO + ".eventos.jsonl")
+        return os.path.join(memoria._carpeta_socio(brain, _CANALES_FIJOS[canal]), "historial", canal + ".eventos.jsonl")
     return os.path.join(os.path.dirname(_historial_path(brain)), (slug or NAVEGADOR) + ".eventos.jsonl")
 
 
 def _eventos(brain, reg=None, slug=NAVEGADOR, canal=NAVEGADOR):
     """(Con _HIST_LOCK.) Los eventos de su conversación. La primera vez se crea su registro: el historial de antes se
     convierte tal cual (con respaldo); si no había y su motor está a la vista (`reg`), lo que ese motor ya tenía se
-    importa UNA vez, marcado. Sin nada de eso, [] y no se crea nada. La del escritorio (`canal`) nace vacía: no migra
-    ni importa nada. La de otra pestaña (H4-a) solo se lee: la crea quien la abre (pagina_v2)."""
+    importa UNA vez, marcado. Sin nada de eso, [] y no se crea nada. La de otro canal fijo (`canal`: el escritorio, su
+    trabajo) nace vacía: no migra ni importa nada. La de otra pestaña (H4-a) solo se lee: la crea quien la abre
+    (pagina_v2)."""
     import historial_eventos as HE
-    if canal == ESCRITORIO:
-        ruta = _eventos_path(brain, canal=ESCRITORIO)
+    if _canal_fijo(canal or NAVEGADOR) != NAVEGADOR:
+        ruta = _eventos_path(brain, canal=canal)
         return HE.leer(ruta) if os.path.exists(ruta) else []
     if slug and slug != NAVEGADOR:
         ruta = _eventos_path(brain, slug)
@@ -2894,10 +2891,23 @@ def _verificacion():
     return verificacion
 
 
-def _v2_canal(q):
-    """El canal de una ruta v2 (`canal`): el de la página si no viene (la página y el hub no lo mandan) o el del
-    monito de escritorio (modo escritorio, D1-a)."""
-    return ESCRITORIO if q("canal") == ESCRITORIO else NAVEGADOR
+def _v2_canal(q, trabajo=False):
+    """El canal de una ruta v2 (`canal`): el del CLI si no viene (el hub no lo manda), el del monito de escritorio
+    (modo escritorio, D1-a) o, donde se acepta (`trabajo`: leer su conversación), el de trabajo del Compañero. Uno que
+    no se conoce es None (400): nunca el del CLI por descarte (C0)."""
+    c = q("canal") or NAVEGADOR
+    if c in (NAVEGADOR, ESCRITORIO) or (trabajo and c == ESCRITORIO_TRABAJO):
+        return c
+    return None
+
+
+def _v2_por_canal(q, del_cli, de_canal, trabajo=False):
+    """La llamada de una ruta v2 de lectura según su canal: la de siempre (`del_cli()`) o la de ese canal
+    (`de_canal(c)`); un canal desconocido, 400."""
+    c = _v2_canal(q, trabajo)
+    if c is None:
+        return {"ok": False, "status": 400, "error": "localhost.err.formato"}
+    return del_cli() if c == NAVEGADOR else de_canal(c)
 
 
 def _chequeo():
@@ -2906,13 +2916,15 @@ def _chequeo():
 
 
 _V2_GET = {
-    "/api/v2/vivo": lambda q: _v2().vivo(q("v"), q("e"), q("espera"), q("act"))
-    if _v2_canal(q) == NAVEGADOR else _v2().vivo(q("v"), q("e"), q("espera"), q("act"), canal=ESCRITORIO),
-    # H4-a: `slug` es la pestaña (la de siempre, «navegador», o una de sus sesiones abierta como pestaña)
-    "/api/v2/conversacion": lambda q: _v2().conversacion(q("agente"), q("slug") or NAVEGADOR, q("v"))
-    if _v2_canal(q) == NAVEGADOR else _v2().conversacion(q("agente"), ESCRITORIO, q("v"), canal=ESCRITORIO),
-    "/api/v2/uso": lambda q: _v2().uso(q("agente")) if _v2_canal(q) == NAVEGADOR
-    else _v2().uso(q("agente"), canal=ESCRITORIO),
+    "/api/v2/vivo": lambda q: _v2_por_canal(q, lambda: _v2().vivo(q("v"), q("e"), q("espera"), q("act")),
+                                            lambda c: _v2().vivo(q("v"), q("e"), q("espera"), q("act"), canal=c)),
+    # H4-a: `slug` es la pestaña (la de siempre, «navegador», o una de sus sesiones abierta como pestaña). C1: la de
+    # trabajo del Compañero (`canal` escritorio-trabajo) también se lee (lo que hace un encargo)
+    "/api/v2/conversacion": lambda q: _v2_por_canal(
+        q, lambda: _v2().conversacion(q("agente"), q("slug") or NAVEGADOR, q("v")),
+        lambda c: _v2().conversacion(q("agente"), c, q("v"), canal=c), trabajo=True),
+    "/api/v2/uso": lambda q: _v2_por_canal(q, lambda: _v2().uso(q("agente")),
+                                           lambda c: _v2().uso(q("agente"), canal=c), trabajo=True),
     "/api/v2/info": lambda q: _v2().info(),
     "/api/v2/pestanas": lambda q: _v2().pestanas(),
     # H3 (rama de prueba marca-lab): las sesiones oficiales del agente, de su registro de eventos (sin pantallas)
@@ -2932,17 +2944,21 @@ _V2_POST = {
     # H4-a: `tab` es la pestaña de la conversación de la página (una de sus sesiones, por su slug); sin él, la de siempre
     "/api/v2/mandar": ("mandar", {"agente": (str, True), "texto": (str, True), "cid": (str, False),
                                   "canal": (str, False), "contexto": (dict, False), "tab": (str, False)}),
+    # C1: `origen_conv` ({canal, agente, conv}): el permiso de la conversación de ese encargo, y solo de ella
     "/api/v2/permiso": ("permiso", {"agente": (str, True), "id": (str, True), "decision": (str, True),
-                                    "canal": (str, False), "tab": (str, False)}),
+                                    "canal": (str, False), "tab": (str, False), "origen_conv": (dict, False)}),
     # Monito ronda 2 · P2-b: «Permitir y seguir» de una ficha que quedó para después (un pase de un solo uso)
     "/api/v2/permiso_despues": ("permiso_despues", {"agente": (str, True), "ids": (list, True), "decision": (str, True)}),
     "/api/v2/parar": ("parar", {"agente": (str, True), "canal": (str, False), "tab": (str, False)}),
     "/api/v2/quitar": ("quitar", {"agente": (str, True), "cid": (str, True), "canal": (str, False), "tab": (str, False)}),
-    # modo escritorio · «Seguir en la página»: el hilo del monito pasa a la conversación de la página
-    "/api/v2/seguir": ("seguir_en_la_pagina", {"agente": (str, True)}),
-    "/api/v2/motor": ("cambiar_motor", {"agente": (str, True), "motor": (str, True), "tab": (str, False)}),
-    "/api/v2/ajuste": ("ajuste", {"agente": (str, True), "ajuste": (str, True), "valor": (str, True)}),
-    "/api/v2/terminal": ("ir_a_la_terminal", {"agente": (str, True), "tab": (str, False)}),
+    # plan v3: «Seguir en la página» (/api/v2/seguir) se quitó: nada del Compañero entra a la conversación del CLI
+    # C2: `canal` «escritorio»: el motor (y el modelo) del Compañero, aparte del del CLI
+    "/api/v2/motor": ("cambiar_motor", {"agente": (str, True), "motor": (str, True), "tab": (str, False),
+                                        "canal": (str, False)}),
+    "/api/v2/ajuste": ("ajuste", {"agente": (str, True), "ajuste": (str, True), "valor": (str, True),
+                                  "canal": (str, False)}),
+    # plan v3: `canal` «escritorio»: la terminal de la conversación del Compañero (si está abierta), nunca la del CLI
+    "/api/v2/terminal": ("ir_a_la_terminal", {"agente": (str, True), "tab": (str, False), "canal": (str, False)}),
     "/api/v2/terminal/cerrar": ("cerrar_terminal", {"agente": (str, True), "tab": (str, False)}),
     # H4-a «pestañas en el borde»: abrir una de sus sesiones (o una conversación nueva, con su motor), cerrarla (no
     # borra nada) y deshacer lo último que se cerró
@@ -2963,7 +2979,7 @@ _V2_POST = {
     "/api/v2/autonomia": ("autonomia", {"agente": (str, True), "nivel": (str, True)}),
     # F6: lo que una skill preguntó en el chat y «Hacer ahora» (por la capa de control, sin teclear)
     "/api/v2/responder": ("responder", {"agente": (str, True), "id": (str, True), "texto": (str, True),
-                                        "canal": (str, False), "tab": (str, False)}),
+                                        "canal": (str, False), "tab": (str, False), "origen_conv": (dict, False)}),
     "/api/v2/revision": ("hacer_ahora", {"agente": (str, True)}),
     # Conexiones → «Verificar ahora»: la auditoría con el motor real, en segundo plano (sin campos)
     "/api/v2/verificar": ("verificar_ahora", {"motor": (str, False)}),
@@ -2974,11 +2990,19 @@ _V2_POST = {
                                       "plantilla": (str, False), "archivo": (str, False), "base": (str, False),
                                       "archivo_nombre": (str, False), "archivo_datos": (str, False),
                                       # Fable v2: el nivel de ESTE encargo (las casillas de su tarjeta)
-                                      "comandos": (bool, False), "internet": (bool, False), "como_pagina": (bool, False)}),
-    "/api/v2/encargo": ("encargo", {"agente": (str, True), "id": (str, True), "accion": (str, True)}),
+                                      "comandos": (bool, False), "internet": (bool, False), "como_pagina": (bool, False),
+                                      # C1: de dónde se pide (sin él, 409 sin_origen) y desde dónde (`canal`)
+                                      "origen_conv": (dict, False), "canal": (str, False),
+                                      # 1-dic: la base la propuso el agente en la plática (solo una entrega suya)
+                                      "base_platica": (bool, False)}),
+    "/api/v2/encargo": ("encargo", {"agente": (str, True), "id": (str, True), "accion": (str, True),
+                                    "origen_conv": (dict, False), "canal": (str, False)}),
+    "/api/v2/reintentar": ("reintentar", {"agente": (str, True), "id": (str, True), "origen_conv": (dict, False),
+                                          "canal": (str, False)}),
     "/api/v2/pasar": ("pasar", {"de": (str, True), "a": (str, True), "ruta": (str, False), "nota": (str, False),
                                 "archivo_nombre": (str, False), "archivo_datos": (str, False),
-                                "comandos": (bool, False), "internet": (bool, False), "como_pagina": (bool, False)}),
+                                "comandos": (bool, False), "internet": (bool, False), "como_pagina": (bool, False),
+                                "origen_conv": (dict, False), "canal": (str, False)}),
     "/api/v2/entrega": ("entrega", {"agente": (str, True), "ruta": (str, True)}),
     # Conexiones en verde: «Revisar ahora» (el chequeo rápido, con el saludo de cada canal: sin IA)
     "/api/v2/chequeo/revisar": ("revisar_conexiones", {"motor": (str, False)}),
@@ -2987,6 +3011,37 @@ _V2_POST = {
     "/api/v2/chequeo/deshacer": ("deshacer_arreglo", {"id": (str, True)}),
     "/api/v2/chequeo/reportar": ("reportar_conexion", {"motor": (str, False), "fila": (str, False)}),
 }
+#: 30-nov · el chat del hub (la conversación del canal «navegador», la del CLI: el hub le escribía por la capa de
+#: control) queda en pausa: cada agente se abre con su CLI oficial por sesiones. Estas escrituras v2, cuando van a ella
+#: (sin `canal`: el Compañero siempre manda el suyo), contestan 409 «chat_en_pausa» (_chat_en_pausa); así tampoco le
+#: escribe un hub de antes que siga abierto. Solo una copia de desarrollo con el chat prendido las deja pasar
+#: (pagina_v2.chat_del_hub: WORKSPACE_HUB_CHAT=1 en el servidor, o la cabecera CABECERA_CHAT del hub de desarrollo).
+_V2_CHAT_HUB = ("/api/v2/mandar", "/api/v2/permiso", "/api/v2/parar", "/api/v2/quitar", "/api/v2/ajuste",
+                "/api/v2/terminal", "/api/v2/terminal/cerrar", "/api/v2/tab/abrir", "/api/v2/tab/cerrar",
+                "/api/v2/tab/deshacer", "/api/v2/arreglar", "/api/v2/skill", "/api/v2/skill/accion", "/api/v2/archivo",
+                "/api/v2/responder", "/api/v2/revision", "/api/v2/encargar", "/api/v2/encargo", "/api/v2/reintentar",
+                "/api/v2/pasar", "/api/v2/motor")
+#: La cabecera con que un hub de desarrollo con el chat prendido lo dice (hub_directo.CABECERA_CHAT).
+CABECERA_CHAT = "X-Workspace-Hub-Chat"
+
+
+def _chat_en_pausa(ruta, kw):
+    """¿Esta escritura v2 (ya validada: un `canal` «navegador» ya se quitó) va al chat del hub, en pausa? Las del canal
+    del CLI (sin `canal` y sin el origen de un encargo del Compañero), salvo dos que no le escriben a nadie:
+      · /api/v2/motor sin pestaña: solo guarda con qué motor abre el agente (sus sesiones nuevas lo usan, `--engine`);
+      · /api/v2/skill/accion «detener» y «cerrar»: pausan o esconden una ejecución (la de una sesión de su CLI, también)."""
+    if ruta not in _V2_CHAT_HUB or kw.get("canal"):
+        return False                            # el Compañero (escritorio): lo suyo sigue igual
+    o = kw.get("origen_conv")
+    if isinstance(o, dict) and o.get("canal") in (ESCRITORIO, ESCRITORIO_TRABAJO):
+        return False                            # el encargo de una conversación del Compañero
+    if ruta == "/api/v2/motor":
+        return bool(kw.get("tab"))
+    if ruta == "/api/v2/skill/accion":
+        return kw.get("accion") == "seguir"
+    return True
+
+
 #: Las rutas v2 que traen un archivo entero (base64): su tope es el del archivo, no el de un POST normal.
 _V2_CON_ARCHIVO = ("/api/v2/archivo", "/api/v2/encargar", "/api/v2/pasar")
 #: Los campos que van tal cual a un nombre de archivo o a un id: con forma de slug (el id de un
@@ -3013,12 +3068,16 @@ def _v2_valido(ruta, kw):
     if any(k in kw and not isinstance(kw[k], bool) for k in ("comandos", "internet", "como_pagina")):
         return None                            # Fable v2: el nivel de un encargo, solo sí/no
     if "canal" in kw:
+        # C0: el canal de una petición es el del CLI (sin él), el del Compañero o nada; la de trabajo del Compañero
+        # solo se nombra con `origen_conv` (la de un encargo). Uno desconocido nunca cae en el del CLI.
         if kw["canal"] not in ("", NAVEGADOR, ESCRITORIO):
             return None
         if kw["canal"] in ("", NAVEGADOR):
             kw.pop("canal")                    # la de la página: la llamada de siempre
+    if "origen_conv" in kw and not _origen_con_forma(kw["origen_conv"]):
+        kw["origen_conv"] = {}                 # C1: sin forma de origen = sin origen (409 sin_origen, nada sale)
     # la conversación del Compañero de escritorio solo se nombra con `canal` (nunca como una pestaña de la página)
-    if kw.get("tab") == ESCRITORIO or kw.get("slug") == ESCRITORIO:
+    if kw.get("tab") in (ESCRITORIO, ESCRITORIO_TRABAJO) or kw.get("slug") in (ESCRITORIO, ESCRITORIO_TRABAJO):
         return None
     if kw.get("canal") == ESCRITORIO:
         kw.pop("tab", None)
@@ -3032,7 +3091,7 @@ def _v2_valido(ruta, kw):
         return None
     if ruta == "/api/v2/responder" and (not _V2_PERMISO_RE.match(kw["id"]) or not kw["texto"].strip()):
         return None
-    if ruta in ("/api/v2/archivo", "/api/v2/encargo") and not _SLUG_RE.match(kw["id"]):
+    if ruta in ("/api/v2/archivo", "/api/v2/encargo", "/api/v2/reintentar") and not _SLUG_RE.match(kw["id"]):
         return None
     if ruta == "/api/v2/skill/accion" and (not _SLUG_RE.match(kw["id"]) or kw["accion"] not in (
             "detener", "seguir", "cerrar")):
@@ -3045,6 +3104,17 @@ def _v2_valido(ruta, kw):
         if len(t) > MAX_ESCRIBIR or (ruta == "/api/v2/mandar" and not t.strip()):
             return None
     return kw
+
+
+def _origen_con_forma(o):
+    """C1 · ¿`o` tiene la forma de un origen? {canal, agente, conv?}: solo esas llaves (y `heredado`), en texto corto,
+    con un canal fijo y el agente con forma de slug. pagina_v2.origen_valido lo revisa contra lo que hay."""
+    if not isinstance(o, dict) or not o or len(o) > 4 or any(k not in ("canal", "agente", "conv", "heredado") for k in o):
+        return False
+    if o.get("canal") not in _CANALES_FIJOS or not isinstance(o.get("agente"), str) or not _SLUG_RE.match(o["agente"]):
+        return False
+    conv = o.get("conv", "")
+    return isinstance(conv, str) and len(conv) <= 80 and isinstance(o.get("heredado", False), bool)
 
 
 def _v2_texto_seguro(t):
@@ -3327,15 +3397,6 @@ class Handler(dashboard.Handler):
             return self._deny("bad key")
         return True
 
-    def _entrar(self):
-        q = parse_qs(urlparse(self.path).query)
-        if not hmac.compare_digest((q.get("k") or [""])[0], self.server.llave):
-            return self._deny("bad key")
-        self._con(("Set-Cookie", "%s=%s; Path=/; HttpOnly; SameSite=Strict"
-                   % (COOKIE, self.server.llave)),
-                  ("Location", "/"), ("Cache-Control", "no-store"))
-        self._send(302, b"", "text/plain; charset=utf-8")
-
     def do_GET(self):
         ruta = urlparse(self.path).path
         if ruta not in RUTAS_LARGAS:
@@ -3392,10 +3453,6 @@ class Handler(dashboard.Handler):
         self._send(503, json.dumps(cuerpo, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
 
     def _do_get(self, ruta, guardado=False):
-        if ruta == "/" and "k" in parse_qs(urlparse(self.path).query):
-            if not self._guard_local(entrada=True):
-                return
-            return self._entrar()
         if not guardado and not self._guard_local():
             return
         self._con(("Cache-Control", "no-store"))
@@ -3462,6 +3519,8 @@ class Handler(dashboard.Handler):
                 return self._error(500, "localhost.err.leer")
             return self._sis_responder(r)
         if ruta in _V2_GET:
+            if self.headers.get(CABECERA_CHAT) == "1":
+                _v2().chat_del_hub(pedido=True)    # un hub de desarrollo con el chat prendido (solo ahí cuenta)
             q = parse_qs(urlparse(self.path).query)
             agente = (q.get("agente") or [""])[0]
             if agente and not _SLUG_RE.match(agente):
@@ -3471,32 +3530,7 @@ class Handler(dashboard.Handler):
             except Exception:
                 return self._error(500, "localhost.err.leer")
             return self._sis_responder(r)
-        if ruta == "/clasico" and not _clasico_a_la_vista():
-            # I21 · la página de antes ya no se sirve (AG3-a): un marcador viejo llega a la nueva. Solo una copia de
-            # desarrollo la conserva, para comparar.
-            self.send_response(302)
-            self.send_header("Location", "/")
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-            return
-        est = _ESTATICOS.get(ruta)
-        if est:
-            try:
-                with open(os.path.join(est[0], est[1]), "rb") as f:
-                    contenido = f.read()
-                    if est[1] == "index.html":
-                        from decisions import decisores_activos
-                        contenido = contenido.replace(b"/* WORKSPACE_DECISORES */ false", b"true" if decisores_activos() else b"false")
-                        if est[0] == FRONT and not _front_en_mi_idioma():
-                            try:
-                                aviso = self._t("puertas.pagina.solo_es")
-                            except Exception:            # sin cabeceras (una prueba, un cliente raro): el de Workspace
-                                aviso = _txt(i18n.lang(), "puertas.pagina.solo_es")
-                            contenido = _con_aviso_idioma(contenido, aviso)
-                    return self._send(200, contenido, est[2])
-            except OSError:
-                pass
-        return self._notfound(ruta)
+        return self._notfound(ruta)               # plan v3: ninguna página (ni /, /nuevo, /clasico ni /?k=)
 
     def _error(self, codigo, clave, **kw):
         self._send(codigo, json.dumps({"__err": self._t(clave, **kw)}, ensure_ascii=False).encode("utf-8"),
@@ -3581,6 +3615,8 @@ class Handler(dashboard.Handler):
                 e = _v2_texto_seguro(kw[k])
                 if e:
                     return self._error(400, e, c="?")
+        if _chat_en_pausa(ruta, kw) and not _v2().chat_del_hub(self.headers.get(CABECERA_CHAT) == "1"):
+            return self._error(409, "localhost.err.chat_en_pausa")
         try:
             r = getattr(_v2(), fn)(**kw)
         except Exception:
@@ -3637,6 +3673,8 @@ class Handler(dashboard.Handler):
             for marca in ("terminal", "cerrable", "solo_mirar", "abriendo"):     # página v2: qué salida ofrecer
                 if r.get(marca):
                     cuerpo[marca] = True
+            if r.get("sin_origen"):
+                cuerpo["error"] = "sin_origen"  # C1: 409 {"error": "sin_origen"}: nada salió (la UI guarda tu texto)
             codigo = r.get("status") if isinstance(r.get("status"), int) and 400 <= r.get("status") < 600 else 400
             return self._send(codigo, json.dumps(cuerpo, ensure_ascii=False).encode("utf-8"),
                               "application/json; charset=utf-8")
@@ -4280,25 +4318,15 @@ def crear_servidor(puerto=0):
     return srv
 
 
-def enlace(srv):
-    return "http://127.0.0.1:%d/?k=%s" % (srv.server_address[1], srv.llave)
+def base(srv):
+    """La dirección del servidor (sin llave: la llave va en la cookie, nunca en la URL)."""
+    return "http://127.0.0.1:%d/" % srv.server_address[1]
 
 
-def serve(puerto=0, abrir=True):
+def serve(puerto=0):
+    """El servidor en ESTE proceso hasta Ctrl+C, sin abrir nada (plan v3: no hay página del navegador)."""
     srv = crear_servidor(puerto)
-    url = enlace(srv)
-    abierto = False
-    if abrir and os.environ.get("WORKSPACE_SIN_NAVEGADOR") != "1":        # las pruebas nunca (tests/_testutil)
-        try:
-            abierto = bool(webbrowser.open(url))
-        except Exception:
-            abierto = False
-    # el link lleva la llave: solo se imprime si el navegador no pudo abrirlo
-    if abierto:
-        print(i18n.t("localhost.abierto"))
-    else:
-        print(i18n.t("localhost.abrir", url=url))
-        print(i18n.t("localhost.no_compartir"))
+    print(i18n.t("localhost.servidor"))
     print(i18n.t("localhost.apagar"))
     _salir_con_las_senales()
     try:

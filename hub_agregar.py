@@ -59,6 +59,13 @@ def _t(clave, **kw):
     return AL._t(clave, **kw)
 
 
+def _chat():
+    """¿El chat del hub está prendido? (solo desarrollo: hub_directo.chat_del_hub). Sin él, «Abrir ↵» lleva a sus
+    sesiones con su programa oficial (S-1); con él, «Conversar ↵» a su conversación directa."""
+    import hub_directo
+    return hub_directo.chat_del_hub()
+
+
 def dormido():
     """El agente gris que duerme al final de la fila de Inicio (no es un agente: la tarjeta para crear uno)."""
     return {"id": NUEVO, "n": _t("agregar.dormido.nombre"), "c": GRIS, "f": "bolita", "st": "duerme", "nuevo": True,
@@ -459,8 +466,8 @@ class Tarjeta:
                 return [("agr:instalar", _t("agregar.boton.instalar", m=AL.nombre_motor(self.motor)), True),
                         ("agr:fin", _t("agregar.boton.inicio"), False)]
             return [("agr:entrar", _t("agregar.boton.entrar"), True), ("agr:fin", _t("agregar.boton.inicio"), False)]
-        return [("agr:conversar", _t("agregar.boton.conversar"), True), ("agr:sesiones", _t("agregar.boton.sesiones"),
-                                                                       False)]
+        return [("agr:conversar", _t("agregar.boton.conversar" if _chat() else "agregar.boton.abrir"), True),
+                ("agr:sesiones", _t("agregar.boton.sesiones"), False)]
 
     def botones_cargar(self):
         c = self.cargar
@@ -875,7 +882,7 @@ class Tarjeta:
         return _t("agregar.crea.aviso_listo", n=self.visible_nombre or self.comando)
 
     def _terminar(self, como):
-        """La tarjeta se cierra: Inicio (o la conversación, o sus sesiones) con el agente nuevo elegido."""
+        """La tarjeta se cierra: Inicio (o sus sesiones, con «Abrir» o «Sesiones») con el agente nuevo elegido."""
         self.terminado = como
         return "cerrar"
 
@@ -1379,7 +1386,8 @@ def teclas(v):
             "hola": ([("Enter", v.get("verbo") or _t("agregar.k.entrar")), ("Esc", _t("agregar.k.inicio"))]
                      if v.get("sin_sesion") else
                      [("←→", _t("agregar.k.elige")), ("Enter", _t("agregar.k.boton") if str(v.get("foco") or "")
-                                                       .startswith("agr:of:") else _t("agregar.k.conversar")),
+                                                       .startswith("agr:of:") else
+                                                       _t("agregar.k.conversar" if _chat() else "agregar.k.abrir")),
                       ("s", _t("agregar.k.sesiones")), ("Esc", _t("agregar.k.inicio"))]),
             "afina": [("Esc", _t("agregar.k.fondo"))],
             "skills": [("Espacio", _t("agregar.k.marca")), ("Enter", _t("agregar.k.instala")),
@@ -1593,7 +1601,7 @@ def _cuerpo(L, s, v, w, h):
                                 if sin else _t("agregar.estado.despierta"), WARN if sin else OK)
         T.put(x, y, corto(_t("agregar.hola.titulo", n=a["n"]), dw), C["tx"], True, P1)
         txt = _t("agregar.hola.sin_sesion", c=tj.comando, m=AL.nombre_motor(tj.motor)) if sin else \
-            _t("agregar.hola.texto", m=AL.nombre_motor(tj.motor), c=tj.comando)
+            _t("agregar.hola.texto" if _chat() else "agregar.hola.texto_cli", m=AL.nombre_motor(tj.motor), c=tj.comando)
         yy = _parrafo(T, x, y + 2, txt, dw, C["tx2"], tope=max(2, min(5, yb - (y + 2) - 2)))
         afina = tj.afina or {}
         if (afina.get("estado") in ("listo", "fallo")) and yy < yb - 1:

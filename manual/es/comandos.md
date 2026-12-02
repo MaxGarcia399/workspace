@@ -91,9 +91,9 @@ _también: `connections`_
 
 ### `workspace web`
 
-Abre Workspace en tu navegador: una página local, solo en esta computadora.
+Prende el servidor local de Workspace (el que usan el hub y el Compañero), sin abrir el navegador.
 
-**Cuándo:** Para ver y hablar con tus agentes sin la terminal; se cierra con Ctrl+C.
+**Cuándo:** Casi nunca hace falta: el hub y el Compañero lo prenden solos. Ctrl+C lo apaga.
 
 ### `workspace actualizar [--check | --rollback | --force | --auto auto|notify|off]`
 

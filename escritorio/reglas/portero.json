@@ -234,6 +234,77 @@
    "pagina anterior",
    "next page",
    "previous page"
+  ],
+  "controlesDeVer": [
+   "reproducir",
+   "reproducir video",
+   "pausar",
+   "pausa",
+   "play",
+   "pause",
+   "play video",
+   "pause video",
+   "silenciar",
+   "activar sonido",
+   "desactivar sonido",
+   "mute",
+   "unmute",
+   "subtitulos",
+   "activar subtitulos",
+   "desactivar subtitulos",
+   "subtitles",
+   "captions",
+   "pantalla completa",
+   "salir de pantalla completa",
+   "fullscreen",
+   "full screen",
+   "exit full screen",
+   "siguiente",
+   "anterior",
+   "next",
+   "previous",
+   "siguiente video",
+   "video anterior",
+   "ver mas",
+   "ver menos",
+   "mostrar mas",
+   "mostrar menos",
+   "show more",
+   "show less",
+   "modo cine",
+   "theater mode"
+  ],
+  "desplazar": [
+   "baja",
+   "bajar",
+   "bajale",
+   "bajes",
+   "sube",
+   "subir",
+   "subele",
+   "desplaza",
+   "desplazar",
+   "desplazate",
+   "scroll",
+   "scrollea",
+   "abajo",
+   "arriba",
+   "hasta abajo",
+   "hasta arriba",
+   "al final",
+   "al inicio",
+   "al principio",
+   "al fondo",
+   "ve al final",
+   "ve al inicio",
+   "sigue bajando",
+   "mas abajo",
+   "mas arriba",
+   "llevame a",
+   "ve a",
+   "ve hasta",
+   "avanza",
+   "retrocede la pagina"
   ]
  },
  "extensiones": {
@@ -346,7 +417,8 @@
   "roles_inocuos": [
    "AXDisclosureTriangle",
    "AXTab"
-  ]
+  ],
+  "motores": []
  },
  "vetados": [
   {
@@ -882,5 +954,128 @@
   "Documents",
   "Desktop",
   "Downloads"
+ ],
+ "sinonimos": [
+  [
+   "play",
+   "reproducir",
+   "reproduce",
+   "reproducelo",
+   "ponle",
+   "ponle play",
+   "dale play",
+   "pon el video",
+   "arranca el video",
+   "inicia el video",
+   "continua el video",
+   "reanuda",
+   "reanudar"
+  ],
+  [
+   "pausa",
+   "pausar",
+   "pausalo",
+   "pause",
+   "detener",
+   "deten",
+   "detenlo",
+   "para el video",
+   "paralo",
+   "stop"
+  ],
+  [
+   "silenciar",
+   "silencia",
+   "silencialo",
+   "mute",
+   "mutea",
+   "sin sonido",
+   "quitale el sonido",
+   "quita el sonido",
+   "callalo"
+  ],
+  [
+   "activar sonido",
+   "unmute",
+   "ponle sonido",
+   "con sonido",
+   "desilenciar"
+  ],
+  [
+   "subtitulos",
+   "subtitles",
+   "captions",
+   "cc"
+  ],
+  [
+   "pantalla completa",
+   "fullscreen",
+   "full screen",
+   "pantalla grande",
+   "en grande"
+  ],
+  [
+   "siguiente",
+   "next",
+   "el que sigue",
+   "la que sigue",
+   "adelante",
+   "salta",
+   "saltalo",
+   "brinca"
+  ],
+  [
+   "anterior",
+   "previous",
+   "atras",
+   "regresa",
+   "el de antes"
+  ],
+  [
+   "ver mas",
+   "mostrar mas",
+   "show more",
+   "expandir",
+   "expande",
+   "despliega",
+   "muestra mas"
+  ],
+  [
+   "buscar",
+   "buscador",
+   "busqueda",
+   "busca",
+   "search",
+   "barra de busqueda"
+  ],
+  [
+   "volumen",
+   "volume",
+   "sonido",
+   "audio",
+   "subele",
+   "bajale"
+  ],
+  [
+   "avance",
+   "progreso",
+   "adelanta",
+   "adelantale",
+   "retrocede",
+   "regresale",
+   "seek",
+   "barra de avance"
+  ],
+  [
+   "me gusta",
+   "like",
+   "dale like",
+   "dale me gusta"
+  ],
+  [
+   "comentarios",
+   "comments",
+   "comentario"
+  ]
  ]
 }

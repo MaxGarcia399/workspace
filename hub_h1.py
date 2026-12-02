@@ -406,7 +406,7 @@ def _estado_der(s, f):
     if s.get("hub_viejo"):
         return D.HUB_VIEJO, ERR
     if not s.get("conectado", True):
-        return "sin conexión con la página", ERR
+        return "sin conexión con el servidor local", ERR
     if s.get("scroll"):
         return "viendo lo de antes · AvPág baja", C["tx3"]
     if s.get("pregunta") and not s.get("permiso"):
@@ -632,7 +632,7 @@ def conversacion(L, s, G, a):
     if not lineas:
         otra = (s.get("tab") or D.NAV) != D.NAV
         for i, txt in enumerate(("Escríbele a %s." % a["n"], "Es la misma sesión que abres en su programa oficial."
-                                 if otra else "Es la misma conversación que en el navegador.")):
+                                 if otra else "Es su conversación directa.")):
             T.center(bx, bw, y0 + max(0, alto // 2 - 1) + i, corto(txt, cw - 2), C["tx3"])
     for i, ln in enumerate(vis):
         D._linea(T, bx + 1, y0 + i, ln, bx + 1 + cw)
@@ -1000,7 +1000,7 @@ def pantalla_seccion(L, s, G, sec):
         x, y, w, h = G["seccion"]
         area(L, x, y, w, h, BG, foco_a=agente(s))
         hub_inicio.en_camino(L, s, x, y, w, h, sec.get("cual") or "")
-        teclas_borde(T, x + 3, y + h - 1, x + w - 2, [("Enter", "abre la página"), ("Esc", "Inicio")], BG)
+        teclas_borde(T, x + 3, y + h - 1, x + w - 2, [("Esc", "Inicio")], BG)
         if s.get("aviso"):
             T.put(x + 3, T.h - 1, corto(s["aviso"], T.w - x - 4), C["tx2"])
         return

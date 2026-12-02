@@ -25,8 +25,7 @@ python3 settings.py set ui.background_custom "#1a1b26"
 
 Ajustes › Apariencia also has **Brillo** (brightness: livelier or dimmer) and **Luz roja (modo
 noche)** (red light, night mode). Ajustes › General has **Abrir al abrir la terminal** (the hub
-shows up when you open the terminal) and **Abrir Workspace en el navegador al iniciar** (the
-page opens along with the hub, if no other hub is open).
+shows up when you open the terminal).
 
 ## What changes and what doesn't
 

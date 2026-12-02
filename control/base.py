@@ -39,6 +39,7 @@ import atexit
 import itertools
 import os
 import queue
+import re
 import threading
 import time
 import weakref
@@ -56,6 +57,7 @@ PERMITIR_TURNO = "permitir_turno"
 DECISIONES_SOCIO = DECISIONES + (PERMITIR_TURNO,)
 #: Las carpetas de su cerebro donde no hay licencia (su memoria, quién es, su motor): ahí, cada vez, la tarjeta.
 _SIN_LICENCIA = ("STATE", "BOOT", ".claude", ".git", ".obsidian", "motores", ".kiro", ".codex", ".cursor")
+_SIN_LICENCIA_CF = frozenset(x.casefold() for x in _SIN_LICENCIA)
 ESTADOS = ("cerrado", "listo", "trabajando", "esperando_permiso")
 MOTIVOS = ("fin", "parado", "error")
 
@@ -81,6 +83,55 @@ def apagar():
 
 
 atexit.register(apagar)
+
+_REGIMEN = {}
+#: 1-dic · contar el avance de UN encargo con su comando (`workspace pasos <su id> plan|ahora|hecho|pide|fin …`, la
+#: forma que le da su instrucción): una línea sola, solo espacios entre las palabras (Greptile 4.1).
+_AVANCE = re.compile(r'^workspace(?:\.cmd)? +pasos +(s-[0-9]{14}-[0-9a-f]{4}) +'
+                     r'(?:plan|ahora|hecho|pide|fin)(?: (.*))?\Z', re.S)
+#: Revisión adversarial r2 (2-dic, P1-1): lo que va DESPUÉS de la acción es de una LISTA CERRADA. La lista negra de antes
+#: dejaba pasar `@{a=calc}` (PowerShell evalúa el valor de un hashtable aunque vaya de argumento). Solo: letras (las
+#: acentuadas y la ñ incluidas: categorías Lu, Ll y Lt, sin las letras modificadoras ni las «otras», que alguna página
+#: de códigos convierte en `^`, `"` o `|`), los dígitos 0-9, el espacio y la puntuación que usan los avances de verdad
+#: (pasos.py, la skill workspace-pagina y la instrucción del encargo). Nada de `@ { } $ ` ; & | % ! ^ = [ ] ( ) < > ~ * #
+#: \`, comillas tipográficas, rayas ni otros espacios: eso va a la tarjeta del socio.
+_PUNTUACION_AVANCE = frozenset(' .,:?¿¡-_/«»"\'ºª')
+#: Los campos con la carpeta donde se correría el comando: en cmd.exe la carpeta actual gana al PATH, y un
+#: `workspace.cmd` escrito en la carpeta del encargo correría con el permiso automático.
+_CLAVES_CARPETA = ("cwd", "workdir", "working_directory", "workingDirectory", "workDir", "dir", "directory")
+
+
+def texto_de_avance(texto):
+    """¿`texto` (lo que va después de `workspace pasos <id> <acción>`) es todo de la lista cerrada?"""
+    import unicodedata
+    for ch in str(texto):
+        if ch in _PUNTUACION_AVANCE or "0" <= ch <= "9":
+            continue
+        if unicodedata.category(ch) not in ("Lu", "Ll", "Lt"):
+            return False
+    return True
+
+
+def es_avance(comando, eid):
+    """¿`comando` es el de contar el avance de ESTE encargo (`eid`) y nada más? Una línea, solo espacios entre las
+    palabras y, después de la acción, solo lo de la lista cerrada (texto_de_avance)."""
+    c = str(comando or "").strip(" \r\n")
+    m = _AVANCE.match(c)
+    return bool(m) and bool(eid) and m.group(1) == eid and texto_de_avance(m.group(2) or "")
+
+
+def _regimen():
+    """arquitectura/paquete/lanzador/encargo_regimen.py (las reglas de la carpeta de un encargo, las mismas que el aviso
+    de Claude Code), cargado por su ruta: no se cuela en sys.path."""
+    if "m" not in _REGIMEN:
+        import importlib.util
+        ruta = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "arquitectura", "paquete",
+                            "lanzador", "encargo_regimen.py")
+        spec = importlib.util.spec_from_file_location("workspace_encargo_regimen_control", ruta)
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        _REGIMEN["m"] = m
+    return _REGIMEN["m"]
 
 
 #: Monito ronda 2 · E9 (22-nov, 11:27): con 5 permisos esperando, la página se reinició y el motor apuntó «el usuario no
@@ -112,17 +163,30 @@ class ErrorControl(Exception):
     """Una operación que no se puede hacer ahora (o un motor que falló al abrir)."""
 
 
-def corto(valor, tope=400):
-    """Un detalle legible y acotado (la página lo muestra tal cual)."""
+def _texto(valor):
+    """Un detalle como texto: tal cual si ya lo es; si no, su JSON (con las claves en orden)."""
     if valor is None:
         return ""
-    if not isinstance(valor, str):
-        try:
-            import json
-            valor = json.dumps(valor, ensure_ascii=False, sort_keys=True)
-        except (TypeError, ValueError):
-            valor = repr(valor)
+    if isinstance(valor, str):
+        return valor
+    try:
+        import json
+        return json.dumps(valor, ensure_ascii=False, sort_keys=True)
+    except (TypeError, ValueError):
+        return repr(valor)
+
+
+def corto(valor, tope=400):
+    """Un detalle legible y acotado (la página lo muestra tal cual)."""
+    valor = _texto(valor)
     return valor if len(valor) <= tope else valor[:tope - 1] + "…"
+
+
+#: Permisos claros (1-dic) · lo que un permiso lleva de su dato hasta la ficha del Compañero (el comando, lo que busca,
+#: la dirección, lo que manda una herramienta): entero hasta aquí, para que «Ver comando» lo enseñe completo. El MISMO
+#: número en el puente (escritorio/fichas_motor) y en la app (PermisoMotor.topeDato). Si de verdad pasa, `resto` dice
+#: cuántos caracteres más traía: la cajita lo dice y se puede aprobar igual (antes, la regla M-2 dejaba solo «No»).
+TOPE_DATO = 20000
 
 
 #: Las claves con que las herramientas de los motores nombran el archivo que tocan.
@@ -213,24 +277,134 @@ def _ruta_de(entrada, rutas=()):
     return ""
 
 
+#: Revisión r2 de 4.2 (2-dic) · el destino de un cambio que renombra o mueve (Codex: `move_path`, en v1 dentro de cada
+#: cambio y en v2 dentro de su `kind`): también se escribe.
+_CLAVES_DESTINO = ("move_path", "movePath", "destination", "new_path", "newPath")
+#: Las claves con el texto de un parche de apply_patch (Codex, OpenCode) y sus líneas con el archivo que tocan.
+_CLAVES_PARCHE = ("patch", "patchText", "patch_text", "input")
+_PARCHE_RUTA = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): *(.+?) *$", re.M)
+_PARCHE_BORRA = re.compile(r"^\*\*\* Delete File:", re.M)
+#: Lo que dice que un valor es un cambio de archivo ({ruta: cambio}): sus llaves son rutas, aunque no traigan «/» ni «.».
+_CLAVES_CAMBIO = ("type", "kind", "diff", "unified_diff", "content", "add", "update", "delete", "move_path")
+
+
+def _es_cambio(v):
+    return isinstance(v, dict) and any(k in v for k in _CLAVES_CAMBIO)
+
+
+def rutas_de(entrada, rutas=()):
+    """Greptile 4.2 (2-dic) · TODAS las rutas que toca un permiso, ENTERAS y sin repetir: sus `locations` y las de sus
+    cambios (ACP: `rutas`), la de su entrada, cada una de una lista (OpenCode: resources), cada archivo de un cambio de
+    Codex ({ruta: cambio}, {changes: …} o [{path: …}]) con su destino si lo mueve (`move_path`) y cada archivo de un
+    parche de apply_patch. Decidir por la primera dejaba pasar una edición con la primera adentro y otra afuera. En
+    {ruta: cambio}, toda llave cuyo valor es un cambio es una ruta (`LICENSE` también: es de la raíz del cerebro)."""
+    out = []
+
+    def poner(r):
+        if isinstance(r, str) and r.strip() and r.strip() not in out:
+            out.append(r.strip())
+
+    def de(e, cambios=False, hondo=0):
+        if hondo > 8:
+            return
+        if isinstance(e, dict):
+            claves = [e[k] for k in _CLAVES_ARCHIVO if isinstance(e.get(k), str) and e[k].strip()]
+            for r in claves:
+                poner(r)
+            for k in _CLAVES_DESTINO:
+                poner(e.get(k))
+            for k in _CLAVES_PARCHE:
+                if isinstance(e.get(k), str):
+                    for m in _PARCHE_RUTA.finditer(e[k]):
+                        poner(m.group(1))
+            if isinstance(e.get("kind"), dict):
+                de(e["kind"], hondo=hondo + 1)            # v2: {path, kind: {type, move_path}}
+            if isinstance(e.get("changes"), (dict, list)):
+                de(e["changes"], cambios=True, hondo=hondo + 1)
+            elif not claves and (cambios or e is entrada):
+                for k, v in e.items():           # {ruta: cambio} (Codex): sus llaves son las rutas
+                    if not isinstance(k, str):
+                        continue
+                    if _es_cambio(v):
+                        poner(k)
+                        de(v, hondo=hondo + 1)    # (su destino, si lo mueve)
+                    elif "/" in k or "\\" in k or "." in k:
+                        poner(k)
+        elif isinstance(e, (list, tuple)):
+            for x in e:
+                poner(x) if isinstance(x, str) else de(x, hondo=hondo + 1)
+
+    for r in rutas or ():
+        poner(r)
+    de(entrada)
+    return out
+
+
+def borra(entrada):
+    """Revisión r2 de 4.2 · ¿algún cambio de la entrada BORRA un archivo? (Codex: `{type: delete}` en un cambio, v1 o v2;
+    un parche de apply_patch con `*** Delete File:`). Un cambio que borra es un borrado, venga como venga."""
+    def de(e, hondo=0):
+        if hondo > 8:
+            return False
+        if isinstance(e, dict):
+            t = e.get("type")
+            if isinstance(t, str) and t.strip().lower() in ("delete", "deleted", "remove"):
+                return True
+            if isinstance(e.get("delete"), dict):
+                return True
+            if any(isinstance(e.get(k), str) and _PARCHE_BORRA.search(e[k]) for k in _CLAVES_PARCHE):
+                return True
+            return any(de(v, hondo + 1) for v in e.values() if isinstance(v, (dict, list, tuple)))
+        if isinstance(e, (list, tuple)):
+            return any(de(x, hondo + 1) for x in e)
+        return isinstance(e, str) and bool(_PARCHE_BORRA.search(e))
+    try:
+        return de(entrada)
+    except Exception:
+        return False
+
+
+def _dato_de(clase, herramienta, entrada):
+    """Lo que la ficha del Compañero enseña de un permiso que no es un comando ni un archivo, de su entrada ENTERA: lo
+    que busca, la dirección (o lo que busca en internet) y, de una herramienta que la app no conoce (cualquier MCP), su
+    nombre Y lo que manda. '' en las demás clases."""
+    d = entrada if isinstance(entrada, dict) else {}
+    if clase == "buscar":
+        return str(d.get("pattern") or d.get("query") or "")
+    if clase == "web":
+        return str(d.get("url") or d.get("query") or "")
+    if clase != "otra":
+        return ""
+    nombre, manda = str(herramienta or "").strip(), _texto(entrada).strip()
+    return (nombre + " " + manda).strip() if manda not in ("", "{}") else nombre
+
+
 def que_permiso(herramienta, entrada, kind=None, rutas=()):
     """B01: {clase, comando, ruta} de un permiso: la clase ACP de su herramienta (`kind`) si la hay; si no, su nombre
     EXACTO (_NOMBRES_PERMISO); si no, las claves de su entrada; si no, «otra». El comando tal cual (los comandos se
     ven enteros: aprobar uno sin verlo era aprobar otra cosa) y el archivo con su ruta entera (la página dice si está
-    FUERA de su carpeta)."""
+    FUERA de su carpeta). De lo que no es un comando ni un archivo, `dato`: lo que enseña su ficha (_dato_de). El
+    comando y el dato, hasta TOPE_DATO; si traían más, `resto` dice cuántos caracteres más."""
     n = "_".join(str(herramienta or "").strip().lower().replace("-", " ").split())
     clase = _KIND_ACP.get(str(kind or "").lower(), "") or _POR_NOMBRE.get(n, "") or _clase_por_entrada(entrada)
     if clase == "cambiar" and _clase_por_entrada(entrada) == "crear":
         clase = "crear"                                          # ACP «edit» también es crear: su entrada lo dice
+    if clase in ("crear", "cambiar") and borra(entrada):
+        clase = "borrar"                                         # r2 de 4.2: un cambio que borra es un borrado
     clase = clase or "otra"
-    entero = _texto_comando(entrada) if clase == "comando" else ""
-    if clase == "comando" and not entero and n not in _POR_NOMBRE:
-        entero = str(herramienta or "").strip()                  # Kiro: su título ES el comando crudo
-    comando = entero[:500]
     ruta = "" if clase in ("comando", "web") else _ruta_de(entrada, rutas)[-300:]
-    q = {"clase": clase, "comando": comando, "ruta": ruta}
-    if len(entero) > len(comando):
-        q["cortado"] = True          # M-2: lo que no cabe se DICE (la ficha del Compañero no deja permitirlo a ciegas)
+    q = {"clase": clase, "comando": "", "ruta": ruta}
+    if clase == "comando":
+        entero = _texto_comando(entrada)
+        if not entero and n not in _POR_NOMBRE:
+            entero = str(herramienta or "").strip()              # Kiro: su título ES el comando crudo
+        q["comando"] = entero[:TOPE_DATO]
+    else:
+        entero = _dato_de(clase, herramienta, entrada)
+        if entero:
+            q["dato"] = entero[:TOPE_DATO]
+    if len(entero) > TOPE_DATO:
+        q["resto"] = len(entero) - TOPE_DATO
     return q
 
 
@@ -277,6 +451,90 @@ class Conector:
     def para_el_turno(self, **cfg):
         """El nivel del próximo turno (solo ese). → True si lo va a cumplir; aquí, nunca."""
         return False
+
+    #: 1-dic (frente del ayudante) · la página abrió esta conversación con la regla que pregunta todo (la del monito):
+    #: solo así lo que su motor pide le llega a Workspace y el portero del encargo lo puede contestar.
+    estricto_encargo = False
+
+    def para_el_encargo(self, carpeta, cerebro, nivel, eid=""):
+        """Fable v2 por la vía de control (1-dic): el próximo turno es un encargo y Workspace contesta por el socio lo que
+        su motor PREGUNTE, con el nivel de ESE encargo (encargo_regimen, el mismo de Claude Code): crear y cambiar solo
+        en su carpeta (sin los insumos «_», sin borrar), leer su carpeta y lo que dice quién es, del núcleo solo lo del
+        encargo; comandos e internet, solo si el socio los marcó (si no, su tarjeta: él decide en una línea). Lo demás
+        se niega solo, con su porqué. Vale para ese turno (se olvida al terminar). Solo sirve si el motor pregunta
+        antes de escribir y de correr (encargos.por_permisos) y la conversación se abrió con la regla que pregunta todo
+        (estricto_encargo). → True si queda puesto."""
+        if not carpeta or not cerebro or not getattr(self, "estricto_encargo", False):
+            return False
+        with self._candado:
+            self._encargo = {"carpeta": os.path.realpath(str(carpeta)), "cerebro": os.path.realpath(str(cerebro)),
+                             "nivel": {k: bool((nivel or {}).get(k)) for k in ("comandos", "internet")},
+                             "id": str(eid or "")}
+        return True
+
+    def _decidir_encargo(self, enc, herramienta, detalle, kind=None, rutas=()):
+        """El portero del encargo: («permitir» | «negar» | None, por qué). None = su tarjeta (lo decide el socio: un
+        comando o internet que no marcó). Nunca levanta: ante la duda, niega."""
+        try:
+            R = _regimen()
+            env = {R.ENV_ID: "encargo", R.ENV_ESCRIBE: enc["carpeta"], R.ENV_CEREBRO: enc["cerebro"]}
+            n = enc.get("nivel") or {}
+            from control import propias
+            h = propias.herramienta(herramienta)
+            if h:
+                if h[0] in ("workspace", "plugin_workspace_workspace") and h[1] in R.NUCLEO \
+                        and propias.de_workspace(herramienta, detalle):
+                    return "permitir", ""
+                return "negar", ("En un encargo no se usa «%s» (lo leído de un archivo ajeno no va a tu memoria)." % h[1])
+            q = que_permiso(herramienta, detalle, kind, rutas)
+            clase = q.get("clase")
+            # Greptile 4.2 (2-dic): TODAS las rutas que trae (sus locations, sus cambios), no solo la primera; una que
+            # no se puede revisar entera, o ninguna, es un «no»
+            reales = self._rutas_enteras(detalle, rutas)
+            if clase in ("crear", "cambiar"):
+                if reales and all(R.puede_escribir(r, env, cwd=self.cwd) for r in reales):
+                    return "permitir", ""
+                return "negar", ("En este encargo solo guardas en su carpeta (%s), sin tocar los insumos del cliente (lo "
+                                 "que empieza con «_»)." % enc["carpeta"])
+            if clase == "borrar":
+                return "negar", "En un encargo no se borra nada: guarda una versión nueva junto a la anterior."
+            if clase in ("leer", "buscar"):
+                if reales and all(R.puede_leer(r, env, cwd=self.cwd) for r in reales):
+                    return "permitir", ""
+                return "negar", ("En este encargo solo lees su carpeta y lo que dice quién eres (BRAIN.md, BOOT/, "
+                                 "skills/): ni tu memoria ni otras entregas.")
+            if clase == "comando":
+                cmd = _texto_comando(detalle) or str(q.get("comando") or "")
+                if n.get("comandos") or (es_avance(cmd, enc.get("id")) and self._en_su_carpeta(detalle)):
+                    return "permitir", ""           # (contar su avance con `workspace pasos` no es correr comandos)
+                if cmd and not q.get("resto") and propias.politica_escritorio().comando_que_solo_lee(
+                        cmd, enc["carpeta"], cwd=self.cwd):
+                    return "permitir", ""           # un comando que solo lee, todo dentro de su carpeta
+                return None, "comandos"
+            if clase == "web":
+                return ("permitir", "") if n.get("internet") else (None, "internet")
+            if n.get("internet"):
+                return None, "otra"                  # otra herramienta (otro servidor): con internet, la decide el socio
+            return "negar", "En este encargo no usas otras herramientas (pueden mandar datos fuera)."
+        except Exception:
+            return "negar", "Workspace no pudo revisar esta herramienta: en un encargo, no."
+
+    def _en_su_carpeta(self, detalle):
+        """¿El comando corre en la carpeta de la conversación (la de siempre)? Uno que pide otra (`cwd`, `workdir`…) no
+        cuenta su avance sin tarjeta: en cmd.exe, la carpeta actual gana al PATH (revisión r2 de 4.1)."""
+        if not isinstance(detalle, dict):
+            return True
+        for k in _CLAVES_CARPETA:
+            v = detalle.get(k)
+            if v is None or v == "":
+                continue
+            try:
+                if not isinstance(v, str) or os.path.normcase(os.path.realpath(os.path.join(self.cwd, v))) != \
+                        os.path.normcase(os.path.realpath(self.cwd)):
+                    return False
+            except (OSError, ValueError):
+                return False
+        return True
 
     def __init__(self, cwd=None, grabar=None):
         self.cwd = os.path.abspath(cwd or os.getcwd())
@@ -426,58 +684,62 @@ class Conector:
             self._licencias, self._licencia_usos, self._agrupables = [], [], {}
         return self._licencias, self._licencia_usos, self._agrupables
 
-    def _ruta_entera(self, detalle, rutas=()):
-        """El archivo que toca, ENTERO y real (resuelto desde su carpeta), o ''. Recortado (archivo_de da las últimas
-        300 letras) no sirve: una ruta absoluta sin su principio parecería de adentro."""
-        r = ""
-        for x in rutas or ():
-            if isinstance(x, str) and x.strip():
-                r = x.strip()
-                break
-        if not r and isinstance(detalle, dict):
-            for k in _CLAVES_ARCHIVO:
-                v = detalle.get(k)
-                if isinstance(v, str) and v.strip():
-                    r = v.strip()
-                    break
-        if not r or len(r) > 1000:
-            return ""
-        try:
-            p = os.path.expanduser(r)
-            return os.path.realpath(p if os.path.isabs(p) else os.path.join(self.cwd, p))
-        except (OSError, ValueError):
-            return ""
+    def _rutas_enteras(self, detalle, rutas=()):
+        """Greptile 4.2 · TODOS los archivos que toca (rutas_de), ENTEROS y reales (resueltos desde su carpeta); [] si
+        no trae ninguno o si uno no se puede revisar entero (así quien decide dice que no). Recortado (archivo_de da
+        las últimas 300 letras) no sirve: una ruta absoluta sin su principio parecería de adentro."""
+        out = []
+        for r in rutas_de(detalle, rutas):
+            if len(r) > 1000:
+                return []
+            try:
+                p = os.path.expanduser(r)
+                out.append(os.path.realpath(p if os.path.isabs(p) else os.path.join(self.cwd, p)))
+            except (OSError, ValueError):
+                return []
+        return out
+
+    def _de_licencia(self, real, base):
+        """¿Este archivo puede ir con la licencia del turno? Dentro de una carpeta de su cerebro (no su raíz, ni su
+        memoria, ni los insumos del cliente)."""
+        if not real or not real.startswith(base.rstrip(os.sep) + os.sep):
+            return False
+        # r2 de 4.2: sin distinguir mayúsculas (en la Mac, `state/` ES `STATE/` y realpath no cambia sus mayúsculas)
+        partes = [x.casefold() for x in os.path.relpath(real, base).split(os.sep)]
+        return len(partes) >= 2 and partes[0] not in _SIN_LICENCIA_CF and not any(x.startswith("_insumos")
+                                                                                   for x in partes)
+
+    def _escribe_con_licencia(self, herramienta, detalle, kind=None, rutas=()):
+        """Los archivos (reales) de un crear o cambiar del monito si TODOS pueden ir con la licencia; si no, None."""
+        if not self.en_escritorio() or que_permiso(herramienta, detalle, kind, rutas)["clase"] not in ("crear",
+                                                                                                      "cambiar"):
+            return None
+        reales, base = self._rutas_enteras(detalle, rutas), os.path.realpath(self.cwd)
+        return reales if reales and all(self._de_licencia(r, base) for r in reales) else None
 
     def _grupo_de(self, herramienta, detalle, kind=None, rutas=()):
         """Si esta tarjeta se puede agrupar: {clase «escribir», carpeta (real)}; si no, None. Solo en el monito, solo
         crear y cambiar, solo dentro de una carpeta de su cerebro (no su raíz, ni su memoria, ni los insumos del
-        cliente)."""
+        cliente). Greptile 4.2: con TODOS sus archivos así y en una misma carpeta (la que dice su botón)."""
         try:
-            if not self.en_escritorio() or que_permiso(herramienta, detalle, kind, rutas)["clase"] not in ("crear",
-                                                                                                          "cambiar"):
-                return None
-            real = self._ruta_entera(detalle, rutas)
-            base = os.path.realpath(self.cwd)
-            if not real or not real.startswith(base.rstrip(os.sep) + os.sep):
-                return None
-            partes = os.path.relpath(real, base).split(os.sep)
-            if len(partes) < 2 or partes[0] in _SIN_LICENCIA or any(x.startswith("_insumos") for x in partes):
-                return None
-            return {"clase": "escribir", "carpeta": os.path.dirname(real)}
+            reales = self._escribe_con_licencia(herramienta, detalle, kind, rutas)
+            carpetas = {os.path.dirname(r) for r in reales or ()}
+            return {"clase": "escribir", "carpeta": carpetas.pop()} if len(carpetas) == 1 else None
         except Exception:
             return None
 
     def _por_licencia(self, herramienta, detalle, kind=None, rutas=()):
-        """¿Lo deja pasar la licencia del turno? (mismo grupo, dentro de una carpeta que el socio ya dejó)."""
+        """¿Lo deja pasar la licencia del turno? (crear o cambiar, con CADA uno de sus archivos dentro de una carpeta
+        que el socio ya dejó)."""
         lic = self._lic()[0]
         if not lic:
             return False
-        g = self._grupo_de(herramienta, detalle, kind, rutas)
-        if not g:
+        try:
+            reales = self._escribe_con_licencia(herramienta, detalle, kind, rutas)
+        except Exception:
             return False
-        real = self._ruta_entera(detalle, rutas)
-        return any(x["clase"] == g["clase"] and (real.startswith(x["carpeta"].rstrip(os.sep) + os.sep))
-                   for x in lic)
+        return bool(reales) and all(any(x["clase"] == "escribir" and r.startswith(x["carpeta"].rstrip(os.sep) + os.sep)
+                                        for x in lic) for r in reales)
 
     def licencia(self):
         """Lo que el socio dejó pasar en este turno y lo que pasó por ahí: {"grupos": [{clase, carpeta}], "usadas":
@@ -684,6 +946,7 @@ class Conector:
             ajeno, self._ajeno = self._ajeno, False
             self._lic()
             self._licencias, self._licencia_usos, self._agrupables = [], [], {}     # la licencia: solo ese turno
+            self._encargo = None                                                   # el portero del encargo, también
         for r in pend.values():
             r(None)
         if ajeno:
@@ -715,8 +978,8 @@ class Conector:
         B08 (cacería 19-nov): una herramienta de los servidores MCP de Workspace (y solo ellas: control/propias) se
         aprueba aquí, sin tarjeta, como en la terminal. Aquí el cliente que contesta es Workspace (ACP, OpenCode).
         Modo escritorio (decisión del dueño, 21-nov): en la conversación del monito, sin tarjeta SOLO lo libre de ahí
-        (propias.libre_en_escritorio: ver y señalar, preguntar, mostrar_archivo, memoria_nota y leer en su carpeta);
-        todo lo demás sale como tarjeta aunque sea de Workspace."""
+        (propias.libre_en_escritorio: las herramientas de Workspace, todas como en su terminal desde el 1-dic; ver y
+        señalar; y leer en su carpeta); todo lo demás sale como tarjeta."""
         with self._candado:
             cerrando = bool(self._cerrando) and self.corte() in INTERRUMPIDO
             if cerrando:                # E9: llegó mientras se cierra: ni tarjeta ni «no»; interrumpido
@@ -725,6 +988,22 @@ class Conector:
         if cerrando:
             responder(None)
             return
+        enc = getattr(self, "_encargo", None)
+        if enc:
+            # 1-dic · el portero del encargo: lo de su nivel pasa, lo de afuera se niega con su porqué; lo que el socio no
+            # marcó (un comando, internet) va a su tarjeta. Lo prohibido de leer, siempre negado
+            d, por = self._decidir_encargo(enc, herramienta, detalle, kind, rutas)
+            if d == "permitir" and "permitir" in opciones and not self._prohibido(herramienta, detalle, kind, rutas):
+                responder("permitir")
+                return
+            if d == "negar":
+                hid = "encargo-%d" % (abs(hash(str(id_motor))) % 10 ** 8)
+                self._emitir("herramienta", id=hid, nombre="Workspace no lo dejó en este encargo", fase="empieza",
+                             detalle=corto(detalle))
+                self._emitir("herramienta", id=hid, nombre="Workspace no lo dejó en este encargo", fase="falla",
+                             detalle=por)
+                responder("negar")
+                return
         if self.en_escritorio():        # E8: en el monito no hay ayudantes (se niega con su porqué, sin tarjeta)
             try:
                 from control import propias

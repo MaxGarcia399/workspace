@@ -8,6 +8,125 @@ How to read this: every version has a number (`MAJOR.MINOR.PATCH`). A PATCH
 change fixes things; a MINOR one brings new features without breaking
 anything; a MAJOR one warns you well in advance if something changes shape.
 
+## 0.11.0 — 2026-12-02
+
+Workspace now comes in two pieces: the terminal (the hub and `workspace`)
+and Workspace Companion, the desktop app, which now opens from the hub on Mac
+and Windows. The hub and the Companion still show their screens in Spanish;
+the button names below are translated.
+
+**If you already used Workspace, this changes**
+- **The hub chat is on pause: each agent opens in its official program.**
+  «Open ↵» (also Enter, 1-9, the Board, Agents and the end of «Add agent»)
+  takes you to its sessions: a new one or an earlier one, with the engine you
+  picked. What you talked about in the hub is still saved; with Claude Code
+  and OpenCode you pick it up in their session list. If you used the chat, the
+  hub tells you once.
+- **The browser page is gone.** You use Workspace in the terminal and in the
+  Companion. The local server still runs, but only behind the scenes: it no
+  longer opens a browser. On Home, where its button was, you now find the
+  Companion's.
+- **On a Mac, to talk to the Companion hold ⌥ ⌘: it's no longer ⌥ Space, and what you say gets sent.**
+  ⌥ Space now just opens the bar so you can type. To dictate without sending,
+  use the microphone in the box or switch off «Al soltar ⌥ ⌘, mandar lo que
+  dije» (send what I said when I let go) in the Companion menu.
+
+**The terminal**
+- **«Open» takes you to your agent's sessions.** You see its buddy, which
+  program it opens in and its sessions; pick one (1-9 or Enter) or «+ New
+  session», and its official program opens with the engine you picked. In
+  Skills, «Use» opens a new session with that skill when its engine allows it.
+- **Smooth entry to the sessions.** Going from Home to the sessions
+  animates without jumps (60 frames per second; 30 in Windows Terminal), and
+  after a click on «Open» and a long pause it no longer gets stuck halfway.
+
+**The Companion**
+- **The Companion opens from the hub.** At the top of Home, «Companion · visible /
+  hidden / off»: one click hides it, shows it or opens it. On a Mac, the first
+  time it is built with Apple's command line tools and takes a couple of
+  minutes. ⌥ Space calls it.
+- **The Companion keeps its own conversations,** separate from the terminal's: its own
+  history, drafts, engine and tasks. Nothing you ask the Companion ever lands
+  in your terminal conversation.
+- **An assistant that works for you.** When you ask for a deliverable, it
+  proposes it in a card and it is only handed off with your click. While it
+  works you see how long it has been at it and what it is doing. If in the
+  chat you ask it to change something it delivered, the new version lands next
+  to the old one, in the same card. With Codex, OpenCode, Copilot and Kiro a
+  task no longer asks for checkboxes: it writes only in its folder and, if it
+  needs a command or the internet, asks you in one line.
+- **Clear cards.** They pop out of the buddy as a bubble in the agent's color:
+  the message first, big buttons and a three-bar meter that shows how risky
+  each request is. Everything is answered with one click. When several are
+  waiting, their faces line up in a column, and answering one opens the next.
+- **Nothing opens on its own.** It lets you know with cards next to it, and
+  the chat only opens when you open it. What it tells you while the Companion
+  is hidden waits until you show it.
+- **Clear permissions.** A long request no longer leaves you with only «No»:
+  «Show command» shows it in full (if it's huge, it tells you how much didn't
+  fit) and you can say «Yes». Workspace's own tools no longer ask, same as in
+  the terminal. For now the Companion doesn't look at or point at your screen,
+  so it doesn't ask for Screen Recording.
+- **A taller mini chat,** with a paperclip to attach files (no longer under
+  «⋯ More») and without the «Quiet | Watch» pill or suggestion buttons. After
+  a delivery, what you type continues the chat; direct changes are in the
+  delivery card's buttons. Your drafts follow you between the mini chat and
+  the big window, even after you close the Companion.
+- **A new big window:** your agents on the left, the chat in the middle and,
+  on the right, always in view, what is waiting for you, what is in progress
+  (with its progress bar) and your deliveries.
+- **Talk and send.** Hold ⌥ ⌘ (or keep clicking the buddy), speak and let go;
+  you have 1.5 s to cancel with Esc, and the first time it reminds you that it
+  sends. If you press another key or click while holding ⌥ ⌘, nothing is sent.
+  What you say is transcribed on your Mac. ⌥ ⌘ needs the Accessibility
+  permission, which the Companion doesn't ask for on its own; without it, it
+  tells you once and you can talk by holding a click on the buddy.
+- **The whiteboard:** to explain an idea (steps, a list, a comparison, a
+  before and after), the agent draws it on a whiteboard in its own color. It
+  always stays readable: if it doesn't fit, it splits into steps with «Next».
+  It has light and dark modes, and you can move it around.
+
+**The Companion on Windows**
+- **The Companion comes to Windows.** Open it from the hub (Home ›
+  Companion) and call it with Ctrl+Alt+Space. It uses Microsoft's WebView2,
+  which comes with Windows 11 (on Windows 10 it arrives with Edge); it
+  installs nothing else.
+- **What it brings:** the chat with your agents; cards next to it, answered
+  with your click, and a number on its icon by the clock; its big window (⤢,
+  with the regular Windows frame; it remembers where you left it); your drafts;
+  the whiteboard; the tasks the agent proposes from the chat, which are only
+  handed off with your click; and your deliveries, which open, copy or show in
+  File Explorer.
+- **Not yet:** voice, and the agent opening documents or leaving you a drafted email. Nor Quick Look, «Send to…» or dragging a delivery.
+
+**Fixes**
+- **Each message shows up once, on Mac and Windows:** what you send and what
+  it answers are no longer repeated (when you reopen the chat, with the big
+  window, after reopening the app, with what's queued or after a permission),
+  and minimizing no longer shows «still working»: it only tells you when it's
+  done or needs you.
+- **Safer tasks and permissions.** A task stays in its folder: every file it
+  wants to change is checked, not just the first; the new version of a
+  delivery respects the permissions you left unchecked; a task no longer reads
+  or saves your agent's memory; and what it does without asking you is checked
+  more strictly. On Windows, «Hand off» only counts with your click, also from
+  the card in the chat.
+- **Every answer goes where it belongs.** What's queued belongs to its agent;
+  if two tasks from the same agent ask you something, each question belongs to
+  its task; if a change to a delivery needs you, its question and buttons show
+  in its card; what you already saw from a task no longer comes back as pending
+  after a restart; and the request you corrected travels with its proposal.
+- **An odd notice from an engine no longer freezes the Companion:** the rest
+  keeps coming in.
+- **Moving to this version doesn't cut off a Companion task.** If the hub
+  chat was waiting for your permission, that is saved and your agent knows
+  when it's back; if something couldn't be closed, it is retried later
+  instead of claiming it worked.
+- **Windows:** only one Companion open at a time; closing it never touches
+  another program; its position and size settings are read even if another
+  program saved them with a different encoding and, if they get damaged, they
+  are set aside without being deleted.
+
 ## 0.10.0 — 2026-11-23
 
 It also brings everything from 0.9.1 and 0.9.2 (below), which never shipped on

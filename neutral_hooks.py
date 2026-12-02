@@ -776,6 +776,14 @@ def _maquinas_notice(brain):
 # Núcleo · run_event — fan-out + behaviors, texto neutral hacia afuera
 # ═══════════════════════════════════════════════════════════════════════════
 
+def _en_trabajo():
+    try:
+        from arquitectura import modo_chat
+        return modo_chat.canal_de(os.environ) == modo_chat.ESCRITORIO_TRABAJO
+    except Exception:
+        return False
+
+
 def run_event(event, payload=None, brain=None, behaviors=None, raw=None):
     """Ejecuta los behaviors de `event` (vocabulario N9 de events.py) y
     devuelve `{"context": str, "ran": [behaviors]}` — texto NEUTRAL, jamás el
@@ -793,6 +801,10 @@ def run_event(event, payload=None, brain=None, behaviors=None, raw=None):
                 raw = b"{}"
         b = brain or _resolve_brain(data)
         beh = tuple(behaviors) if behaviors is not None else DEFAULT_BEHAVIORS
+        if "memory_context" in beh and _en_trabajo():
+            # revisión r2 de Greptile 4.3: en la conversación de trabajo del Compañero (cada turno, un encargo con
+            # archivos de otros) no llega el contenido de la memoria
+            beh = tuple(x for x in beh if x != "memory_context")
         source = str(data.get("source", "") or "")
         # "fresco" = arranque real (matcher startup de siempre): NO se
         # re-inyecta memoria/inbox en resume/compact/clear.

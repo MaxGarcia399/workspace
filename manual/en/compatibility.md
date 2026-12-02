@@ -160,6 +160,9 @@ other users on the machine.
 |---|---|---|---|
 | Voice dictation (local) | ✅ if you install whisper.cpp, its model and ffmpeg or sox | ❌ for now | ❌ for now |
 
+Workspace Compañero (Companion), the desktop app, has its own table (Mac and Windows; none on
+Linux yet) in [The hub › Your Companion](hub.md#your-companion).
+
 ## Current limits
 
 - **"You choose the engine" is only half true today.** Every engine opens agents with the

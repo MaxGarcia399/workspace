@@ -349,122 +349,9 @@ def _maquina_terminal(tok):
         pass
 
 
-# «Workspace en el navegador» desde el hub (2026-11-13): la página local se
-# abre SIN salir del hub ni bloquearlo. Un hilo lanza `front.py web --fondo`
-# desprendido (localhost_fondo: reusa la página viva de esta máquina o levanta
-# una) y deja el resultado en _AVISO_WEB; el tick del hub lo pinta en la línea
-# de avisos. La fila vive en la raíz del lanzador (debajo de Idioma) y en Menú.
-_WEB_TOKEN = "__web__"
-_AVISO_WEB = []
-_WEB_EN_CURSO = []
-#: Marca en el entorno: esta terminal ya decidió «navegador al iniciar» (la
-#: heredan el agente lanzado y el hub que vuelve con re-exec: no se repite).
-_WEB_MARCA = "WORKSPACE_WEB_AL_INICIAR"
-
-
-def _web_fila():
-    """La fila «Workspace en el navegador» de la raíz del lanzador."""
-    return {"label": _t("menu.web.label", "Workspace en el navegador"), "token": _WEB_TOKEN}
-
-
 def _hub_extras():
-    """Filas al pie de la raíz: «otra máquina» (solo dev) y la página local."""
-    return _maquinas_hub() + [_web_fila()]
-
-
-def _web_aviso(resultado):
-    """La línea de aviso del hub para un resultado de localhost_fondo."""
-    return {
-        "abierta": "✓ " + _t("navegador.hub.abierta", "Workspace se abrió en tu navegador"),
-        "reusada": "✓ " + _t("navegador.hub.reusada",
-                             "Workspace ya estaba abierto: lo abrí en tu navegador"),
-        "sin_navegador": _t("navegador.hub.sin_navegador",
-                            "no pude abrir tu navegador: escribe «workspace web» en una "
-                            "terminal y te doy el link"),
-        "tarde": "◆ " + _t("navegador.hub.tarde",
-                           "Workspace en el navegador sigue arrancando: se abre solo en cuanto esté"),
-        "fallo": _t("navegador.hub.fallo",
-                    "no pude abrir Workspace en el navegador — el hub sigue normal"),
-    }.get(resultado, "")
-
-
-def _web_en_fondo(avisar_exito=True):
-    """Abre (o reusa) la página en un hilo, sin bloquear el hub. → True si
-    arrancó; False si ya había una apertura en curso. El aviso del resultado
-    llega por _AVISO_WEB (con avisar_exito=False, solo si algo falló)."""
-    if _WEB_EN_CURSO:
-        return False
-    _WEB_EN_CURSO.append(True)
-
-    def trabajo():
-        try:
-            import localhost_fondo
-            r = localhost_fondo.abrir_desde_hub()
-        except Exception:
-            r = "fallo"
-        finally:
-            del _WEB_EN_CURSO[:]
-        if avisar_exito or r not in ("abierta", "reusada"):
-            aviso = _web_aviso(r)
-            if aviso:
-                _AVISO_WEB[:] = [aviso]
-    try:
-        import threading
-        threading.Thread(target=trabajo, name="web-fondo", daemon=True).start()
-    except Exception:
-        del _WEB_EN_CURSO[:]
-        return False
-    return True
-
-
-def _web_en_terminal():
-    """«Workspace en el navegador» elegida fuera del hub animado (el picker
-    estático): la misma apertura desprendida, esperando su resultado (unos
-    segundos como mucho) para decirlo en una línea. Jamás levanta."""
-    try:
-        import localhost_fondo
-        r = localhost_fondo.abrir_desde_hub()
-    except Exception:
-        r = "fallo"
-    aviso = _web_aviso(r)
-    if aviso:
-        print(f"  {DIM}{aviso}{R}")
-
-
-def _hub_al_abrir():
-    """Al abrir el hub (interactivo): se anota como hub abierto de esta máquina
-    (hub_presencia) y, con «Abrir Workspace en el navegador al iniciar»
-    encendido (ui.navegador_al_iniciar) y NINGÚN otro hub abierto, abre la
-    página en segundo plano (reusa la que ya corre). Una vez por terminal (ver
-    _WEB_MARCA). Jamás frena ni rompe el arranque: si algo falla, un aviso de
-    una línea. → True si lanzó la apertura."""
-    try:
-        import hub_presencia
-        otros = hub_presencia.al_abrir()
-    except Exception:
-        otros = None                     # no se sabe: se actúa como si estuviera solo
-    try:
-        import settings as _st
-        if not _st.enabled("ui.navegador_al_iniciar", default=False):
-            return False
-    except Exception:
-        return False
-    if os.environ.get(_WEB_MARCA):
-        return False
-    os.environ[_WEB_MARCA] = "1"
-    if otros:                            # otro hub abierto: ahí ya se abrió (o se abrirá)
-        return False
-    return _web_en_fondo(avisar_exito=False)
-
-
-def _presencia_fin():
-    """Este proceso deja de ser un hub abierto (lanza un agente, se reabre o
-    sale a la terminal). Falla-suave."""
-    try:
-        import hub_presencia
-        hub_presencia.soltar()
-    except Exception:
-        pass
+    """Filas al pie de la raíz: «otra máquina» (solo dev). (Plan v3: la fila de la página del navegador se fue.)"""
+    return _maquinas_hub()
 
 
 def _hub_no_arranco(e):
@@ -476,8 +363,9 @@ def _hub_no_arranco(e):
 
 
 def _hub_paleta(abrir=None):
-    """El hub (hub_directo, la conversación directa por el servidor de la página; si la página no prende, el mismo hub
-    sin la conversación, AG2-a). Mientras un motor oficial está abierto no cuenta como hub abierto (como launch); al
+    """El hub (hub_directo: cada agente se abre con su CLI oficial por sesiones; el chat del hub, su conversación
+    directa, está en pausa desde el 30-nov y solo lo prende una copia de desarrollo; si el servidor local no prende, el
+    mismo hub, AG2-a). Mientras un motor oficial está abierto no cuenta como hub abierto (como launch); al
     volver, sí. `abrir`: dónde abre (Directo.abrir_al_empezar). → 0 al salir; None si no arrancó: ya dijo por qué en
     una línea (con `workspace doctor`). El lanzador de antes ya no es la red."""
     try:
@@ -488,22 +376,12 @@ def _hub_paleta(abrir=None):
         return None
 
     def lanzar(p):
-        _presencia_fin()
-        try:
-            return hub_paleta._lanzar_de_verdad(p)
-        finally:
-            try:
-                import hub_presencia
-                hub_presencia.al_abrir()
-            except Exception:
-                pass
+        return hub_paleta._lanzar_de_verdad(p)
     try:
         rc = hub_directo.correr(lanzar=lanzar, abrir=abrir)
     except Exception as e:
         _hub_no_arranco(e)
         return None
-    if rc is not None:
-        _presencia_fin()
     return rc
 
 
@@ -544,9 +422,7 @@ def _abrir_hub(abrir=None):
     import theme
     theme.apply_current()
     _set_term_title("WORKSPACE")
-    _hub_al_abrir()
     rc = _hub_paleta(abrir=abrir)
-    _presencia_fin()
     return 1 if rc is None else 0
 
 
@@ -593,10 +469,6 @@ def menu_entries():
              _t("menu.agents.tag", "cerebro, permisos y skills de cada agente")),
             ("__conexiones__", _t("menu.connections.label", "Conexiones"),
              _t("menu.connections.tag", "MCPs registrados y archivos de motores; solo lectura")),
-            # «Workspace en el navegador» (2026-11-11): la página local
-            # (localhost_web.py), solo en esta computadora.
-            ("__web__", _t("menu.web.label", "Workspace en el navegador"),
-             _t("menu.web.tag", "tus agentes en una página, solo en esta computadora")),
             # «Usuarios» (2026-10-17): quién usa cada agente, con cédula (ID
             # fijo); crear, renombrar, unir y «soy yo» solo desde aquí.
             ("__usuarios__", _t("menu.users.label", "Usuarios"),
@@ -1003,7 +875,6 @@ def launch(name, args=()):
     """Abre el agente `name` (dispatch). `args` = flags de dispatch para abrir
     una pestaña concreta (`--open <id> --name <nombre>`, como Conversaciones
     › «Abrir a B en este hilo»)."""
-    _presencia_fin()                         # ya no es un hub abierto (Windows espera al agente)
     sys.stdout.write("\033[2J\033[3J\033[H"); sys.stdout.flush()   # limpia + scrollback para el banner del agente
     os.environ["WORKSPACE_FROM_HUB"] = "1"   # Esc en el menú de sesiones regresa aquí
     # La terminal PARTIDA ya no se abre desde el hub (0.5, paso 1 de 2 antes
@@ -1543,7 +1414,7 @@ def _print_harness_update(res):
         if line:
             print(f"  {'':<22}{DIM}{line}{R}")
         if res.get("pagina") == "renovada":          # la página local corría el código de antes: ya es la de hoy
-            print(f"  {'':<22}{DIM}{_t('update.harness.pagina', 'Workspace se actualizó: reinicié la página')}{R}")
+            print(f"  {'':<22}{DIM}{_t('update.harness.pagina', 'Workspace se actualizó: reinicié su servidor local')}{R}")
         return
     if st == updater.UPTODATE:
         print(f"{pad}{C}✓{R} {DIM}{_t('update.harness.uptodate', 'ya al día')} "
@@ -2015,7 +1886,6 @@ def _code_stamp():
 
 def _restart_hub():
     """Reabre el hub con el código nuevo (tras una actualización)."""
-    _presencia_fin()                         # el hub nuevo se anota solo
     argv = [sys.executable, os.path.abspath(__file__)] + sys.argv[1:]
     if os.name == "nt":   # Windows: exec no reemplaza el proceso (consola rota) → subprocess (igual que dispatch._exec)
         sys.exit(subprocess.run(argv).returncode)
@@ -2409,8 +2279,7 @@ def _menu_machinery(tout):
                   "motor": _motor_summary(agents),
                   # teclas de SALTO (1-9 · q): el lanzador las usa al buscar
                   "keys": JKEYS}
-        # al pie de la raíz: «otra máquina» (solo dev) y «Workspace en el
-        # navegador» (la página local, a la vista desde la portada)
+        # al pie de la raíz: «otra máquina» (solo dev)
         _LDATA["extras"] = _hub_extras()
         _deci = _decisores_hub()             # la fila de Decisores (con los agentes)
         if _deci:
@@ -2488,18 +2357,6 @@ def _menu_machinery(tout):
         lines = _laybox["lay"]["render"](_LDATA, view, _LAYP, S["term_w"])
         S["hit"] = tuple(view.get("hit") or ())
         return lines
-
-    def _web_abrir_hub():
-        """«Workspace en el navegador»: la abre (o reusa la viva) en segundo
-        plano, SIN salir del hub; el resultado llega solo como aviso de una
-        línea (tick ← _AVISO_WEB). Nada bloquea el teclado."""
-        S["hb_msg"] = ""
-        if _web_en_fondo():
-            S["msg"] = "◆ " + _t("navegador.hub.abriendo", "abriendo Workspace en tu navegador…")
-        else:
-            S["msg"] = "◆ " + _t("navegador.hub.en_curso",
-                                 "Workspace en el navegador ya se está abriendo…")
-        return None
 
     def _deci_abrir():
         """La fila de Decisores: con un modelo activo o listo abre Decisores;
@@ -2896,10 +2753,6 @@ def _menu_machinery(tout):
                     cambio = True
             if cambio:
                 full_draw(first=False)
-        if _AVISO_WEB:                           # «Workspace en el navegador» terminó
-            S["msg"], S["hb_msg"] = _AVISO_WEB.pop(), ""
-            del _AVISO_WEB[:]
-            redraw()
         _barrido_salas()
         S["frame"] += 1
 
@@ -2965,8 +2818,6 @@ def _menu_machinery(tout):
             _lz_drill(it["idx"])
             return None
         if k == "extra":
-            if it.get("token") == _WEB_TOKEN:    # la página local: sin salir del hub
-                return _web_abrir_hub()
             tok, aviso = _maquina_elegir(str(it.get("token") or ""))
             S["msg"] = aviso
             return tok
@@ -3147,8 +2998,6 @@ def _menu_machinery(tout):
             apply_lang()
             return None
         tok = opts[S["asel"]][0]
-        if tok == _WEB_TOKEN:                        # la página local: sin salir del hub
-            return _web_abrir_hub()
         return tok
 
     def space():
@@ -6921,35 +6770,30 @@ def _run_module(modname, fn="main", pass_args=True):
 
 
 def cmd_web(args):
-    """`workspace web`: abre Workspace en tu navegador (localhost_web): una página
-    local, solo en esta computadora, con una llave nueva en cada arranque. UNA por
-    máquina (localhost_fondo): si ya hay una viva (de un hub o de otro `workspace
-    web`), solo abre el navegador en ella; si no, la sirve en ESTE proceso (el mismo
-    Python del hub, también en Windows) hasta Ctrl+C o «Apagar» en la página.
-    `--help`/`-h`: lo que hace, sin arrancar nada. `--fondo` (interno): el proceso
-    desprendido que lanza el hub, sin terminal (localhost_fondo.lanzar)."""
+    """`workspace web`: prende el servidor local de Workspace (localhost_web: el backend que usan el hub y el
+    Compañero), solo en esta computadora, con una llave nueva en cada arranque. Plan v3: ya no abre el navegador (la
+    página se apartó). UNO por máquina (localhost_fondo): si ya hay uno vivo (de un hub o de otro `workspace web`), lo
+    dice y sale; si no, lo sirve en ESTE proceso (el mismo Python del hub, también en Windows) hasta Ctrl+C.
+    `--help`/`-h`: lo que hace, sin arrancar nada. `--fondo` (interno): el proceso desprendido que lanza el hub, sin
+    terminal (localhost_fondo.lanzar); `--sin-navegador` (de antes) se acepta y no cambia nada."""
     args = list(args or [])
     if set(args) & {"--help", "-h", "help"}:
-        print(_t("localhost.cli.help", "workspace web — abre Workspace en tu navegador: una página "
-                 "local, solo en esta computadora. Para cerrarla, Ctrl+C aquí o «Apagar» en la página."))
+        print(_t("localhost.cli.help", "workspace web — prende el servidor local de Workspace (el que usan el hub y "
+                 "el Compañero), solo en esta computadora y sin abrir el navegador. Ctrl+C aquí lo apaga."))
         return 0
     import localhost_fondo
     if "--fondo" in args:
-        # sin terminal a propósito: se cierra con «Apagar» en la página o sola tras
-        # un día sin uso (localhost_fondo.INACTIVO_S). `--sin-navegador`: la prende el
-        # hub Paleta para su conversación directa (rama de prueba marca-lab)
-        # Windows: llega SIN consola (DETACHED): una consola oculta propia, que heredan
+        # sin terminal a propósito: se apaga con el relevo (/api/apagar) o solo tras un día sin uso
+        # (localhost_fondo.INACTIVO_S). Windows: llega SIN consola (DETACHED): una consola oculta propia, que heredan
         # todos sus programas (sin ella, cada sonda de motor asomaba una ventana).
         import arbol_procesos
         arbol_procesos.consola_oculta()
-        if "--sin-navegador" in args:
-            return localhost_fondo.servir(fondo=True, abrir=False)
         return localhost_fondo.servir(fondo=True)
     if not _interactive_console():
-        # contrato no interactivo (W-F04/Z19): la página se queda abierta hasta Ctrl+C;
-        # sin consola real (pipe, NUL, CI) no hay quien la cierre → no arranca
-        sys.stderr.write(_t("localhost.cli.sin_consola", "workspace web necesita una terminal "
-                            "interactiva: la página se queda abierta hasta que la cierres con Ctrl+C.") + "\n")
+        # contrato no interactivo (W-F04/Z19): el servidor se queda prendido hasta Ctrl+C;
+        # sin consola real (pipe, NUL, CI) no hay quien lo apague → no arranca
+        sys.stderr.write(_t("localhost.cli.sin_consola", "workspace web necesita una terminal interactiva: el "
+                            "servidor se queda prendido hasta que lo apagues con Ctrl+C.") + "\n")
         return 2
     return localhost_fondo.servir()
 
@@ -7334,11 +7178,9 @@ def main():
             sys.exit(1)
         print()
         return
-    _hub_al_abrir()                               # hub abierto (hub_presencia) + navegador al iniciar
     # El hub nuevo (hub_directo); si la página no prende, el mismo sin la conversación (AG2-a). Si ni él arranca,
     # una línea con `workspace doctor`: el lanzador de antes ya no es la red (vive en puertas_dev, solo en desarrollo).
     rc = _hub_paleta(abrir=abrir)
-    _presencia_fin()
     if rc is None:
         sys.exit(1)
 
@@ -7355,7 +7197,6 @@ def _lanzador_de_antes():
             print("\n".join(_static_header() + _picker_lines(it, _first_selectable(it))))
         print()
         return
-    _hub_al_abrir()
     while True:
         name = animated_menu(it)                  # el lanzador (devuelve nombre/token)
         if name is None:                          # fallback: sin tty / WORKSPACE_NO_ANIM
@@ -7391,10 +7232,6 @@ def _lanzador_de_antes():
                     "__decisores__": (_t("menu.decisores.label", "Decisores").lower(),
                                       "decisores_tui"),
                     "__conexiones__": (_t("menu.connections.label", "Conexiones").lower(), "connections_tui"),
-                    # la página local: se abre desprendida (localhost_fondo) y el hub sigue;
-                    # en el hub animado ni llega aquí (la abre la machinery sin salir)
-                    "__web__": (_t("menu.web.label", "Workspace en el navegador").lower(),
-                                _web_en_terminal),
                     # la fila de Decisores sin modelo: directo a Motores →
                     # Modelos de decisión (2026-11-07)
                     "__modelos__": (_t("motores.menu.deciders", "Modelos de decisión").lower(),
@@ -7460,7 +7297,6 @@ def _lanzador_de_antes():
         if abrir:
             launch(*abrir)
             return
-    _presencia_fin()                              # el menú se cerró: ya no es un hub abierto
     if name == "__dev__":                         # abrir el panel de DEV (versiones/ramas) y al shell
         theme.reset(); cmd_dev([]); return
     if name == "__proyectos__":                   # abrir la app «Proyectos» y al shell

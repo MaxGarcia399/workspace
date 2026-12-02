@@ -8,7 +8,7 @@ un agente», I already have an agent).
 The hub's screens are in Spanish for now; this manual gives each label as it appears, with its
 meaning.
 
-The guide is five steps over Inicio (home): your agents, their engine, how to talk to them, the
+The guide is five steps over Inicio (home): your agents, their engine, how to open them, the
 sections and what's at the top. Enter goes to the next one and Esc closes it. See it again with
 `?` or with **Guía** (guide), at the top of Inicio.
 

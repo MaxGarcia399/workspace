@@ -27,13 +27,15 @@ STRINGS = {
     "puertas.var.bloque": "la piel «Bloque»",
     "puertas.var.monitos": "los monitos «paleta»",
     "puertas.var.s1": "el menú de sesiones de antes",
+    "puertas.var.pantalla": "las manos de pantalla de Compañero",
+    "puertas.var.chat": "el chat del hub",
     "puertas.var.aviso": "{vars} ya no cambia nada: Workspace abre siempre el hub nuevo.",
     # ── hub_directo: sin página (AG2-a) y «+ Agregar» ────────────────────────
-    'puertas.hub.sin_pagina': 'Sin conversación por ahora: la página local no prendió. Tus agentes se abren en su programa (Enter) y sus sesiones se ven; reintento sola.',
-    'puertas.hub.sin_pagina_corto': 'Sin la página local: esto vuelve cuando prenda (reintento sola).',
-    'puertas.hub.sin_pagina_abrir': 'La página local no prendió todavía: reintento sola. Si sigue así, `workspace doctor`.',
-    'puertas.hub.agregar_en_pagina': 'Agrega tu agente con «+» en la página: la abrí en tu navegador.',
-    'puertas.hub.agregar_sin_pagina': 'Para agregar un agente hace falta la página local, que no prendió: reintento sola.',
+    'puertas.hub.sin_pagina': 'Sin conversación por ahora: el servidor local de Workspace no prendió. Tus agentes se abren en su programa (Enter) y sus sesiones se ven; reintento sola.',
+    'puertas.hub.sin_servidor': 'El servidor local de Workspace no prendió: tus agentes se abren en su programa (Enter) y sus sesiones se ven; reintento sola.',
+    'puertas.hub.chat_en_pausa': 'El chat del hub queda en pausa: cada agente se abre en su programa oficial. Lo que platicaste sigue guardado; con Claude Code y OpenCode lo retomas en su lista de sesiones.',
+    'puertas.hub.chat_en_pausa_danada': 'Su archivo estaba dañado: lo guardé aparte, sin borrarlo, en {carpeta}.',
+    'puertas.hub.sin_pagina_corto': 'Sin el servidor local: esto vuelve cuando prenda (reintento sola).',
     # ── motor_accion: Motores sin la pantalla de antes ───────────────────────
     'puertas.motor.confirmar': 'Enter para seguir · q y Enter para no hacer nada',
     'puertas.motor.no_se': 'No sé hacer «{a}» con un motor.',
@@ -42,7 +44,6 @@ STRINGS = {
     'puertas.motor.cancelado': 'Listo: no hice nada.',
     'puertas.motor.volver': 'Enter para volver al hub',
     # ── la página en otro idioma (AG3-a) ──────────────────────────────────────
-    'puertas.pagina.solo_es': 'Esta página todavía está solo en español; la versión en tu idioma viene en camino.',
     # ── doctor: instalaciones por sync ───────────────────────────────────────
     'puertas.doctor.leeme': 'Workspace apartó estos archivos de {root}: ya no vienen en tu versión (eran de desarrollo o de pantallas que se fueron). Para devolverlos, cópialos de aquí a su lugar.',
     'puertas.hub.solo_es': 'El hub de terminal todavía está solo en español; la versión en tu idioma viene en camino.',

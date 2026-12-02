@@ -7,19 +7,53 @@
 //     dice «<agente> está usando tu mouse · paso 3 de 6 · 0:14 · Parar», con los bordes de la pantalla en su color y
 //     una cuenta regresiva de 3 s antes de empezar; si mueves el mouse, se pausa. En A0 no mueve nada (no hay mano):
 //     es la interfaz y el freno, listos para cuando exista.
+//   · A2 (los dos modos): Esc Esc se CONSUME (atajo de Carbon: la tecla no llega a la app de abajo) y lo toman la mano
+//     y el fantasma por separado (Tomas: se suelta cuando ya nadie lo necesita); «tu mouse encima» con margen de
+//     gracia (VigiaMouse: la app PREGUNTA dónde está tu puntero, no escucha eventos); el silencio en llamadas
+//     (SilencioApp: micrófono o cámara en uso, sin abrirlos ni pedir permisos) y el guardia del foco (FocoApp).
+//     Nada de aquí fabrica eventos, mueve el puntero ni escucha el teclado.
 import AppKit
 import Carbon.HIToolbox
+import CoreAudio
+import CoreMediaIO
 
 @MainActor
 final class EscDeEmergencia {
     private var ref: EventHotKeyRef?
     private var previo: Date?
     var alPanico: (() -> Void)?
+    /// V5 · un solo Esc para quien lo tomó por un momento (la voz: «Mandando… · Esc cancela»). → true si lo atendió: ese
+    /// Esc no cuenta para el doble (así cancelar lo dictado nunca dispara el pánico).
+    var alUno: (() -> Bool)?
     var armado: Bool { ref != nil }
+    /// A2 · quién lo tiene tomado (la mano, el fantasma…): se suelta cuando ya NADIE lo necesita.
+    private var tomas = Tomas()
+
+    /// Lo toma `quien` (mientras hace algo). El Esc queda consumido: tus apps no lo reciben hasta que se suelte.
+    @discardableResult
+    func tomar(_ quien: String) -> Bool {
+        _ = tomas.tomar(quien)
+        return registrar()
+    }
+
+    /// `quien` ya terminó. Si era el último, tus apps vuelven a recibir su Esc.
+    func dejar(_ quien: String) {
+        if tomas.soltar(quien) { quitar() }
+    }
 
     /// Toma el Esc (mientras algo está en vuelo). → false si macOS no lo dio.
     @discardableResult
-    func armar() -> Bool {
+    func armar() -> Bool { tomar("actuar") }
+
+    /// Lo regresa (nada en vuelo): tus apps vuelven a recibir su Esc. (A2: si el fantasma todavía vuela, sigue tomado
+    /// hasta que él termine.)
+    func soltar() {
+        _ = tomas.soltar("actuar")
+        if !tomas.alguien { quitar() }
+    }
+
+    /// Un atajo global de Carbon: el sistema entrega la tecla SOLO a Compañero (se consume: no llega a la app de abajo).
+    private func registrar() -> Bool {
         guard ref == nil else { return true }
         Atajo.instalar()
         Atajo.alEsc = { [weak self] in self?.pulso() }
@@ -29,14 +63,14 @@ final class EscDeEmergencia {
         return r == noErr
     }
 
-    /// Lo regresa (nada en vuelo): tus apps vuelven a recibir su Esc.
-    func soltar() {
+    private func quitar() {
         if let r = ref { UnregisterEventHotKey(r) }
         ref = nil
         previo = nil
     }
 
     private func pulso() {
+        if alUno?() == true { previo = nil; return }
         let ahora = Date()
         if Frenos.esDobleEsc(previo: previo, ahora: ahora) {
             previo = nil
@@ -214,5 +248,151 @@ final class BandaEnVivo {
         guard let v = panel.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
         v.cacheDisplay(in: v.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: ruta))
+    }
+}
+
+// MARK: - 29-nov · ¿desplazaste? (las marcas de un recorrido tomadas de una foto)
+
+/// ¿Desplazaste algo (con la rueda o el trackpad) desde `t`? La app le PREGUNTA al sistema hace cuánto fue el último
+/// desplazamiento (una lectura, sin permisos): no escucha eventos ni los manda. Lo usan las marcas de un recorrido
+/// tomadas del texto de una foto: si desplazaste, ese texto ya no está donde estaba (Recorrido.swift).
+enum Desplazo {
+    static func desde(_ t: Date) -> Bool {
+        let hace = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .scrollWheel)
+        return !Quieta.fotoVigente(desdeFoto: Date().timeIntervalSince(t), ultimoDesplazamiento: hace)
+    }
+}
+
+// MARK: - A2 · tu mouse encima (con margen de gracia)
+
+/// Mientras el fantasma está por tocar: 30 veces por segundo la app PREGUNTA dónde está tu puntero y si tienes un
+/// botón apretado (NSEvent.mouseLocation / pressedMouseButtons: no escucha eventos ni pide permisos) y se lo pasa a
+/// FrenoMouse, que decide con su margen de gracia. Si pausa, avisa una vez; si te vas sin contestar, vence.
+@MainActor
+final class VigiaMouse {
+    private var freno: FrenoMouse
+    private let ventana: CGRect?
+    private var reloj: Timer?
+    private var dicho = FrenoMouse.Estado.libre
+    var alPausar: (() -> Void)?
+    var alVencer: (() -> Void)?
+    var estado: FrenoMouse.Estado { freno.estado }
+
+    /// Tu puntero en coordenadas globales (arriba-izquierda, como los marcos de accesibilidad).
+    static func puntero() -> CGPoint {
+        Coordenadas.aGlobal(NSEvent.mouseLocation, altoPrincipal: NSScreen.screens.first?.frame.height ?? 0)
+    }
+
+    /// `zona`: el elemento · `fantasma`: su punta · `ventana`: la ventana del elemento (todo global).
+    /// `desde`: cuándo dijiste «Hazlo» (de ahí cuenta el margen de gracia).
+    init(zona: CGRect, fantasma: CGPoint?, ventana: CGRect?, desde: Date = Date()) {
+        freno = FrenoMouse(zona: zona, fantasma: fantasma, puntero: VigiaMouse.puntero(), ahora: desde)
+        self.ventana = ventana
+    }
+
+    func empezar() {
+        reloj?.invalidate()
+        reloj = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.latido() }
+        }
+    }
+
+    private func latido() {
+        let p = VigiaMouse.puntero()
+        let e = freno.tic(puntero: p, ahora: Date(), clic: NSEvent.pressedMouseButtons & 1 == 1, enVentana: ventana?.contains(p) ?? false)
+        guard e != dicho else { return }
+        dicho = e
+        if e == .pausado { alPausar?() }
+        if e == .vencido { parar(); alVencer?() }
+    }
+
+    func seguir() {
+        freno.seguir(ahora: Date())
+        dicho = freno.estado
+    }
+
+    func parar() {
+        reloj?.invalidate()
+        reloj = nil
+    }
+}
+
+// MARK: - A2 · el silencio en llamadas (delta 3)
+
+/// ¿Estás en una llamada o compartiendo tu pantalla? Entonces Compañero calla: ni fantasma ni capa. Se PREGUNTA al
+/// sistema si tu micrófono o alguna cámara están en uso por alguien (CoreAudio / CoreMediaIO: una propiedad de solo
+/// lectura; no los abre, no graba nada y no pide permisos). macOS no ofrece una pregunta pública para «alguien está
+/// capturando mi pantalla»: eso se cubre por la llamada (casi siempre va con micrófono) y queda anotado como límite.
+enum SilencioApp {
+    /// La respuesta fijada («no», «llamada», «compartiendo») en vez de preguntarle al sistema. Solo la pone el demo de la
+    /// COPIA DE PRUEBA (DemoModos.swift, cercado): no se lee de ningún archivo ni variable; de fábrica, nil.
+    static var fijo: String? = nil
+
+    static func senales(nuestroMicro: Bool) -> Senales {
+        if let f = fijo {
+            return Senales(micro: f == "llamada", camara: false, nuestroMicro: false, compartiendo: f == "compartiendo")
+        }
+        return Senales(micro: microEnUso(), camara: camaraEnUso(), nuestroMicro: nuestroMicro, compartiendo: false)
+    }
+
+    static func motivo(nuestroMicro: Bool) -> MotivoSilencio? { Silencio.de(senales(nuestroMicro: nuestroMicro)) }
+
+    /// El micrófono de entrada de fábrica, ¿lo está usando alguien? (kAudioDevicePropertyDeviceIsRunningSomewhere)
+    static func microEnUso() -> Bool {
+        var dev = AudioDeviceID(0)
+        var n = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var a = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice, mScope: kAudioObjectPropertyScopeGlobal,
+                                           mElement: kAudioObjectPropertyElementMain)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &n, &dev) == noErr, dev != 0 else { return false }
+        var corre = UInt32(0)
+        n = UInt32(MemoryLayout<UInt32>.size)
+        a.mSelector = kAudioDevicePropertyDeviceIsRunningSomewhere
+        guard AudioObjectGetPropertyData(dev, &a, 0, nil, &n, &corre) == noErr else { return false }
+        return corre != 0
+    }
+
+    /// Alguna cámara, ¿la está usando alguien? (kCMIODevicePropertyDeviceIsRunningSomewhere)
+    static func camaraEnUso() -> Bool {
+        var a = CMIOObjectPropertyAddress(mSelector: CMIOObjectPropertySelector(kCMIOHardwarePropertyDevices),
+                                          mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeGlobal),
+                                          mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementMain))
+        var tam = UInt32(0)
+        guard CMIOObjectGetPropertyDataSize(CMIOObjectID(kCMIOObjectSystemObject), &a, 0, nil, &tam) == 0, tam > 0 else { return false }
+        var ids = [CMIODeviceID](repeating: 0, count: Int(tam) / MemoryLayout<CMIODeviceID>.size)
+        var usado = UInt32(0)
+        guard CMIOObjectGetPropertyData(CMIOObjectID(kCMIOObjectSystemObject), &a, 0, nil, tam, &usado, &ids) == 0 else { return false }
+        a.mSelector = CMIOObjectPropertySelector(kCMIODevicePropertyDeviceIsRunningSomewhere)
+        for id in ids {
+            var corre = UInt32(0)
+            var u = UInt32(0)
+            if CMIOObjectGetPropertyData(id, &a, 0, nil, UInt32(MemoryLayout<UInt32>.size), &u, &corre) == 0, corre != 0 { return true }
+        }
+        return false
+    }
+}
+
+// MARK: - A2 · el guardia del foco (delta 7)
+
+/// Antes de una acción se anota qué app tienes enfrente; si después es otra POR la acción (la app tocada se vino al
+/// frente, o Compañero se activó), se te devuelve. Si tú te fuiste a otra app, no se pelea contigo (GuardiaDeFoco).
+@MainActor
+final class FocoApp {
+    private var antes: pid_t = 0
+    /// Pruebas: cuántas veces tuvo que devolverlo.
+    private(set) var devueltas = 0
+
+    static func frente() -> pid_t { NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0 }
+
+    func tomar() { antes = FocoApp.frente() }
+
+    /// → true si lo devolvió.
+    @discardableResult
+    func devolver(objetivo: pid_t) -> Bool {
+        let nuestra = ProcessInfo.processInfo.processIdentifier
+        guard GuardiaDeFoco.devolver(antes: antes, despues: FocoApp.frente(), nuestra: nuestra, objetivo: objetivo),
+              let app = NSRunningApplication(processIdentifier: antes) else { return false }
+        app.activate()
+        devueltas += 1
+        return true
     }
 }

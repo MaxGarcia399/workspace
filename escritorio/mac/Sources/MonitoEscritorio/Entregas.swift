@@ -50,8 +50,14 @@ final class Entregas: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPr
         var id, agente, pedido, titulo, plantilla: String
         var archivo: URL?
         var archivoRel: String
+        /// 1-dic · un cambio a algo que ya te entregó en esta conversación (la v2 sale junto a la anterior).
+        var base: Propuesta.Base? = nil
         var fin: ((Int, [String: Any]) -> Void)?
         var reloj: Timer?
+        /// Pasó su tiempo (la herramienta del agente ya no espera): su tarjeta y su ficha lo dicen.
+        var vencio = false
+        /// El pedido con que se propuso (revisión r2 de 1.3: vaciar lo corregido vuelve a él).
+        var original = ""
     }
     private var vivas: [String: Viva] = [:]
     /// Lo que la página dijo que se CORRERÍA al abrirlo: «Abrir» lo enseña en su carpeta.
@@ -261,10 +267,13 @@ final class Entregas: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPr
             if origen == nil { zonas = ZonaArrastre.leer(d["zonas"]) } else { zonasGrande = ZonaArrastre.leer(d["zonas"]) }
         case "encargo_decidir":
             decidir((d["id"] as? String) ?? "", (d["decision"] as? String) ?? "", d)
+        case "encargo_recado":
+            // Greptile 1.3 · lo que le corregiste al pedido en su tarjeta, al pasar a su ficha: «Encargar» manda ESO
+            recado((d["id"] as? String) ?? "", d["pedido"] as? String)
         case "encargo_proponer":
             proponer(agente: agente, pedido: (d["pedido"] as? String) ?? "", titulo: (d["titulo"] as? String) ?? "",
                      plantilla: Plantillas.valida(d["plantilla"] as? String), adjunto: (d["archivo"] as? String) ?? "",
-                     leyo: false, fin: nil)
+                     leyo: false, base: nil, fin: nil)
         case "frente_adjuntar":
             frenteAdjuntar(agente)
         case "pasar_frente":
@@ -274,7 +283,7 @@ final class Entregas: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPr
             }
             var op: [String: Any] = ["op": "pasar", "agente": agente, "a": (d["a"] as? String) ?? "",
                                      "archivo_nombre": u.lastPathComponent, "archivo_datos": datos,
-                                     "ref": (d["ref"] as? String) ?? ""]
+                                     "ref": (d["ref"] as? String) ?? "", "origen_conv": Propuesta.origen(agente)]
             for k in Entregas.casillas where (d[k] as? Bool) == true { op[k] = true }     // su nivel (Fable v2)
             if let n = d["nota"] as? String { op["nota"] = n }
             anotar(["entrega": "pasar", "archivo": u.lastPathComponent, "a": op["a"] ?? ""])
@@ -529,8 +538,10 @@ final class Entregas: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPr
 
     // MARK: el archivo de verdad que tienes enfrente
     /// El documento de la ventana que tenías enfrente al llamar al monito (AXDocument: Excel, Word, Pages, Vista
-    /// Previa…). Solo con Accesibilidad; nil si no es un archivo o pasa del tope.
+    /// Previa…). Solo con Accesibilidad; nil si no es un archivo o pasa del tope. Sin las manos de pantalla
+    /// (PantallaManos), nunca: no se lee tu ventana (un archivo se le pasa arrastrándolo al monito).
     func documentoDelFrente() -> URL? {
+        #if PANTALLA_MANOS
         guard Permiso.accesibilidad.concedido else { return nil }
         let pid = monito.fotoBarra?.enfrente?.pid ?? monito.ultimaVentana?.pid ?? monito.manos?.alFrente()?.processIdentifier
         guard let pid = pid else { return nil }
@@ -546,6 +557,9 @@ final class Entregas: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPr
               let tam = (try? FileManager.default.attributesOfItem(atPath: p))?[.size] as? NSNumber,
               tam.intValue <= Documento.tope else { return nil }
         return URL(fileURLWithPath: p)
+        #else
+        return nil
+        #endif
     }
 
     /// El archivo, en base64 (con tu clic: es lo que viaja a su carpeta).
@@ -569,7 +583,7 @@ final class Entregas: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPr
     // MARK: la tarjeta de encargo (la arma la app)
     /// La pide el agente (herramienta `encargar`, con `fin`) o un botón de la barra (sin `fin`). → la burbuja la pinta.
     func proponer(agente: String, pedido: String, titulo: String, plantilla: String, adjunto: String, leyo: Bool,
-                  fin: ((Int, [String: Any]) -> Void)?) {
+                  base: Propuesta.Base? = nil, fin: ((Int, [String: Any]) -> Void)?) {
         let lo = pedido.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? (recados[agente]?.texto() ?? "") : pedido
         guard !agente.isEmpty, !lo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             fin?(200, ["ok": false, "texto": "No sé qué te pidió el socio: pregúntale en una línea qué quiere que hagas."])
@@ -577,13 +591,16 @@ final class Entregas: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPr
         }
         let id = "p" + UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12).lowercased()
         var archivo: URL? = nil, rel = ""
-        if !adjunto.isEmpty { rel = adjunto } else if let u = documentoDelFrente() { archivo = u }
+        if base != nil {
+            // un cambio a lo que ya entregó: lleva SU entrega (la base), no lo que tengas enfrente
+        } else if !adjunto.isEmpty { rel = adjunto } else if let u = documentoDelFrente() { archivo = u }
         else if let a = adjuntos[agente], fin != nil { rel = a }
         let casa = NSHomeDirectory()
         let lleva: (nombre: String, donde: String)? = archivo.map { ($0.lastPathComponent, Documento.donde($0.path, casa: casa)) }
             ?? (rel.isEmpty ? nil : ((rel as NSString).lastPathComponent, "ya está en su carpeta"))
         var v = Viva(id: id, agente: agente, pedido: lo, titulo: titulo, plantilla: plantilla, archivo: archivo,
-                     archivoRel: rel, fin: fin, reloj: nil)
+                     archivoRel: rel, base: base, fin: fin, reloj: nil)
+        v.original = lo
         if fin != nil {
             v.reloj = Timer.scheduledTimer(withTimeInterval: Entregas.espera, repeats: false) { [weak self] _ in
                 MainActor.assumeIsolated { self?.soltarHerramienta(id, "tiempo") }
@@ -592,9 +609,9 @@ final class Entregas: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPr
         vivas[id] = v
         let t = Propuesta.tarjeta(id: id, agente: agente, nombre: nombres[agente] ?? agente, pedido: lo, titulo: titulo,
                                   plantilla: plantilla, archivo: lleva, nivel: niveles[agente] ?? "",
-                                  motor: motores[agente] ?? "", acotado: acotados[agente] ?? false, leyo: leyo)
+                                  motor: motores[agente] ?? "", acotado: acotados[agente] ?? false, leyo: leyo, base: base)
         anotar(["encargo": "propuesto", "agente": agente, "de": fin == nil ? "boton" : "agente",
-                "archivo": lleva?.nombre ?? "", "plantilla": plantilla])
+                "archivo": lleva?.nombre ?? "", "plantilla": plantilla, "base": base?.nombre ?? ""])
         if let j = try? JSONSerialization.data(withJSONObject: t), let s = String(data: j, encoding: .utf8) {
             js("WSMEntregas.propuesta(\(s))")
         }
@@ -607,8 +624,9 @@ final class Entregas: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPr
             return
         }
         let titulo = Texto.limpio(args["titulo"] as? String, tope: 80) ?? ""
+        // 1-dic: un cambio a algo que ya te entregó (las manos revisaron que es de esta conversación; la página otra vez)
         proponer(agente: agente, pedido: "", titulo: titulo, plantilla: Plantillas.valida(args["plantilla"] as? String),
-                 adjunto: "", leyo: leyo, fin: fin)
+                 adjunto: "", leyo: leyo, base: Propuesta.Base.de(args), fin: fin)
     }
 
     private func soltarHerramienta(_ id: String, _ decision: String) {
@@ -616,8 +634,74 @@ final class Entregas: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPr
         v.reloj?.invalidate()
         v.reloj = nil
         v.fin = nil
+        if decision == "tiempo" { v.vencio = true }
         vivas[id] = v
-        fin(200, ["ok": true, "texto": Decision.texto(decision)])     // decidir (o no todavía) no es un error
+        fin(200, ["ok": true, "texto": Decision.texto(decision, base: v.base?.nombre ?? "")])   // decidir (o no todavía) no es un error
+        if decision == "tiempo" {
+            // 30-nov · venció: la ficha (y la tarjeta, si la ves en el chat) lo dicen; sigue ahí y se puede encargar
+            if let b = monito.bandeja, let f = b.ficha(Entregas.ficha(id)) { b.cambiar(TextoFicha.propuestaVencida(f)) }
+            js("WSMEntregas.vencio(\(Permisos.json(["id": id])).id)")
+        }
+    }
+
+    // MARK: 30-nov · la propuesta, en su ficha (el chat se abre solo cuando tú lo abres)
+    /// El id de su ficha junto al nido.
+    static func ficha(_ id: String) -> String { TextoFicha.idPropuesta(id) }
+
+    /// La burbuja no la ve (su chat cerrado, o lo cerraste sin decidir): su ficha junto al nido con «Encargar» y «Ahora no»,
+    /// UNA vez, y la burbuja y la ventana grande dejan de enseñarla (nunca dos veces lo mismo). `ya`: la viste en el chat
+    /// que cerraste (llega doblada). La arma la app con lo suyo (Propuesta.nivel, el archivo, la plantilla), no el agente.
+    func propuestaEnFicha(_ id: String, hay: Bool, ya: Bool) {
+        let fid = Entregas.ficha(id)
+        guard hay, let v = vivas[id], let b = monito.bandeja else { monito.bandeja?.quitar(fid); return }
+        if b.ficha(fid) == nil {
+            b.poner(fichaDe(id, v), desplegar: !ya) { [weak self] boton, casilla in self?.desdeFicha(id, boton, casilla) }
+            anotar(["encargo": "en_ficha", "agente": v.agente, "doblada": ya])
+        }
+        js("WSMEntregas.enFicha(\(Permisos.json(["id": id])).id, true)")
+    }
+
+    /// Greptile 1.3 · lo que le corregiste al pedido en su tarjeta del chat, al pasar a su ficha (op «encargo_recado» de
+    /// la burbuja): es el pedido de esa propuesta desde ahora (lo que «Encargar» de su ficha manda: decidir usa
+    /// `v.pedido` cuando no trae `pedido`) y su ficha, si ya está, lo enseña. Revisión r2: volver al texto original
+    /// también viaja, y vacío es el pedido original (Recado.corregido). De una propuesta que ya no está, nada.
+    private func recado(_ id: String, _ texto: String?) {
+        guard var v = vivas[id] else { return }
+        v.pedido = Recado.corregido(texto, original: v.original)
+        vivas[id] = v
+        if let b = monito.bandeja, b.ficha(Entregas.ficha(id)) != nil { b.cambiar(fichaDe(id, v)) }
+    }
+
+    private func fichaDe(_ id: String, _ v: Viva) -> FichaBandeja {
+        let n = Propuesta.nivel(niveles[v.agente] ?? "", motor: motores[v.agente] ?? "", acotado: acotados[v.agente] ?? false)
+        // con un motor que Workspace no acota, encargarlo pide marcar «igual que en su página» (como en la tarjeta)
+        let casilla = (n["acotado"] as? Bool) == true ? nil : (n["casillas"] as? [[String]])?.first?.last
+        let lleva = v.archivo?.lastPathComponent ?? (v.archivoRel.isEmpty ? nil : (v.archivoRel as NSString).lastPathComponent)
+        let f = TextoFicha.propuesta(id: id, agente: v.agente, nombre: nombres[v.agente] ?? monito.bandeja?.nombre(v.agente) ?? v.agente,
+                                     color: monito.bandeja?.color(v.agente) ?? "#8b5cf6", pedido: v.pedido,
+                                     puede: Propuesta.puedeDeFabrica(n), archivo: lleva, plantilla: Plantillas.titulo(v.plantilla),
+                                     casilla: casilla, ahora: Date(), cambio: v.base.map { ($0.nombre, $0.v) })
+        return v.vencio ? TextoFicha.propuestaVencida(f) : f
+    }
+
+    /// Un botón de su ficha: «Encargar» (con el nivel de fábrica; con un motor sin acotar, solo con su casilla marcada: si
+    /// no, la ficha la resalta y no pasa nada), «Verla en el chat» (su tarjeta, en el chat de ese agente: para cambiarle
+    /// el recado o subirle el nivel) o «Ahora no».
+    private func desdeFicha(_ id: String, _ boton: String, _ casilla: Bool) {
+        let fid = Entregas.ficha(id)
+        guard let v = vivas[id] else { monito.bandeja?.quitar(fid); return }
+        switch boton {
+        case "encargar":
+            let acotado = acotados[v.agente] ?? false
+            if !acotado && !casilla { monito.bandeja?.resaltarCasilla(fid); return }
+            decidir(id, "encargar", acotado ? [:] : ["como_pagina": true])
+        case "chat":
+            monito.bandeja?.quitar(fid)
+            js("WSMEntregas.enFicha(\(Permisos.json(["id": id])).id, false)")
+            monito.js("WSMEntregas.verPropuesta(\(Permisos.json(["id": id])).id)")
+        default:
+            decidir(id, "no")
+        }
     }
 
     /// Las casillas del nivel de un encargo (Fable v2): solo como sí/no, solo si el socio las marcó.
@@ -636,10 +720,9 @@ final class Entregas: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPr
             let pedido = editado ?? v.pedido
             guard !pedido.isEmpty else { return }
             recados[v.agente]?.vaciar()
-            var op: [String: Any] = ["op": "encargar", "agente": v.agente, "pedido": pedido, "ref": id]
-            for k in Entregas.casillas where (d[k] as? Bool) == true { op[k] = true }
-            if !v.titulo.isEmpty { op["titulo"] = v.titulo }
-            if !v.plantilla.isEmpty { op["plantilla"] = v.plantilla }
+            // C1: con su origen (la plática de ese agente); sin él, el puente no lo mandaba y «Encargar» no hacía nada
+            var op = Propuesta.opEncargar(agente: v.agente, pedido: pedido, ref: id, titulo: v.titulo, plantilla: v.plantilla,
+                                          base: v.base, marcadas: Entregas.casillas.filter { (d[$0] as? Bool) == true })
             if let u = v.archivo {
                 guard let datos = leer(u) else {
                     js("WSMEntregas.hecho({que:'sin_archivo', id:'\(id)'})")
@@ -652,6 +735,7 @@ final class Entregas: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPr
             }
             monito.mandarAlPuente(op)
         }
+        monito.bandeja?.quitar(Entregas.ficha(id))           // decidida (en su ficha o en el chat): su ficha se va
         soltarHerramienta(id, decision)
         vivas[id] = nil
         js("WSMEntregas.decidido({id:'\(id)', decision:'\(decision)', esperaba:\(esperaba ? "true" : "false")})")

@@ -1,12 +1,18 @@
 // La bandeja de fichas (Monito ronda 2 · bloque P), la parte que se prueba suelta (sin AppKit):
-//   escritorio/mac/Pruebas/PruebasBandeja.swift, con Logica.swift y Seguridad.swift.
+//   escritorio/mac/Pruebas/PruebasBandeja.swift, con Logica.swift, Seguridad.swift y LogicaModos.swift (A2: la ficha de
+//   tocar, TextoFicha.deTocar, vive allí).
 //
 // Una ficha por pedido, todas en UNA bandeja pegada al monito (Bandeja.swift la pinta). Aquí vive:
 //   · la ficha (FichaBandeja) y sus textos (TextoFicha): los arma la app con datos del portero (Seguridad.Ficha) o de la
 //     página (la clase y el dato de un permiso de su motor). NUNCA con texto del agente: de un evento solo se leen
 //     `clase`, `dato`, `opciones`, `nota` (de Workspace) e ids; cualquier frase que venga de más se ignora;
-//   · la bandeja (Bandeja): llega una → se despliega; ~20 s sin tocarla → se dobla (queda el número y el puntito); las
-//     del mismo tipo y bajo riesgo se juntan; tope visible de 3 y «ver todas»;
+//   · la bandeja (Bandeja), diseño decidido el 28-nov (B con el medidor R2): UNA ficha abierta a la vez, como globo
+//     del nido y del color de su agente; si hay varias, sus cabecitas en columna arriba del nido (de más de 4, 3 y
+//     «+N») y al contestar una se abre sola la que sigue («2 de 5»); ~20 s sin tocarla → se dobla en su cabecita; las
+//     del mismo tipo y bajo riesgo se juntan;
+//   · el riesgo como se pinta (RiesgoFicha: las 3 barritas y su palabra), el armado de 0.6 s (ArmadoFicha), el enlace
+//     que abre el dato escondido (VerDato: «Ver comando», «Ver archivo»…), la forma de cada monito para su cabecita
+//     (FormaMonito) y los colores del agente (ColorFicha);
 //   · «aprobar después» (Despues): la ficha guarda el pedido EXACTO de una acción del monito; el clic lo saca UNA vez y
 //     solo si lo que se abriría sigue siendo lo mismo; lo que depende de la pantalla caduca;
 //   · dónde va la bandeja (LugarBandeja), quién puede hacer cosas (PuedeActuar: una vez para todos, se apaga por
@@ -72,14 +78,11 @@ struct FichaBandeja: Equatable {
     /// En letra chica: de quién viene («el portero del monito», «de su motor · Claude Code»).
     var pie: String = ""
     var armaMs = Tarjeta.armaMs
-    var sostenerMs = 0
     var llego: Date
     /// Para juntar: la clase del permiso de su motor.
     var clase: String = ""
     /// Los ids de la página de un permiso de su motor (un grupo trae varios).
     var deMotor: [String] = []
-    /// M-2 · un permiso de su motor cuyo dato no cabe entero: no se permite desde la ficha (lo que no se ve no se aprueba).
-    var cortado = false
     /// Fichas de trabajo (carril 6). Con `elige`, cada renglón es un botón y tu toque ELIGE Y APRUEBA ese (su botón:
     /// «r:<id>»; no hay botón principal). Sin `elige`, son los renglones de UNA intención con un solo botón.
     var renglones: [RenglonFicha] = []
@@ -87,24 +90,63 @@ struct FichaBandeja: Equatable {
     /// junto5 · lo que va a pasar, por partes con su etiqueta (un borrador de correo: Para · Asunto · Texto), cada una
     /// ENTERA. Si las trae, la ficha las pinta en vez de `detalle` (que sigue trayendo lo mismo, junto, para quien no sepa).
     var partes: [ParteFicha] = []
+    /// A2 · la ficha «a punto de tocar»: lo que se tocaría, con lo que dice el SISTEMA (nombre, rol, dónde, ventana). La
+    /// arma TextoFicha.deTocar (LogicaModos.swift); nunca trae texto del agente.
+    var identidad: IdentidadFicha? = nil
+    /// A2 · «Hazlo y lo veo», junto a «Hazlo» (cuando se ofrece): la misma aprobación, y esa vez la ves en vivo.
+    var tercero: BotonFicha? = nil
+
+    /// El riesgo como se pinta (R2): sale de su tono y de su clase, como siempre.
+    var riesgo: RiesgoFicha { RiesgoFicha.de(self) }
+
+    /// El enlace que abre su dato (escondido de fábrica): «Ver comando», «Ver archivo», «Ver página» o «Ver detalle».
+    var verDato: String { VerDato.etiqueta(detalleTipo) }
+
+    /// Lo que va en su cajita de dato (en letra de máquina), ENTERO: el detalle; en una ficha de tocar, además, hacia
+    /// dónde, hasta qué texto y cuántos pasos; en una de varios archivos (sin elegir), un renglón por archivo.
+    var dato: String {
+        if !renglones.isEmpty && !elige {
+            return renglones.map { $0.detalle.isEmpty ? $0.titulo : $0.titulo + " — " + $0.detalle }.joined(separator: "\n")
+        }
+        var l = detalle.isEmpty ? [] : [detalle]
+        if identidad != nil { l += partes.filter { $0.etiqueta != "Texto" }.map { $0.etiqueta + ": " + $0.valor } }
+        return l.joined(separator: "\n")
+    }
 
     /// Lo que la burbuja (y el chat grande del carril 3) necesita para pintarla: solo datos de la app.
     func json() -> [String: Any] {
-        var d: [String: Any] = ["id": id, "origen": origen.rawValue, "tono": tono.rawValue, "estado": estado.rawValue,
+        var d: [String: Any] = ["id": id, "origen": origen.rawValue, "tono": tono.rawValue, "estado": estado.rawValue, "riesgo": riesgo.rawValue,
                                 "agente": agente, "nombre": nombre, "color": color, "titulo": titulo, "detalle": detalle,
                                 "detalle_tipo": detalleTipo, "boton": principal.titulo, "boton_id": principal.id,
-                                "con_no": conNo, "no": noTitulo, "pie": pie, "llego_s": llego.timeIntervalSince1970,
-                                "sostener": sostenerMs > 0]
+                                "con_no": conNo, "no": noTitulo, "pie": pie, "llego_s": llego.timeIntervalSince1970]
         if let s = sitio { d["sitio"] = s }
+        let x = dato
+        if x != detalle { d["dato"] = x }            // (lo de la cajita, si no es el detalle tal cual: varios archivos, tocar)
         if let l = leyo { d["leyo"] = l }
         if let s = segundo { d["segundo"] = s.titulo; d["segundo_id"] = s.id }
         if let c = casilla { d["casilla"] = c }
-        if cortado { d["cortado"] = true }
         if !partes.isEmpty { d["partes"] = partes.map { ["e": $0.etiqueta, "v": $0.valor] } }
+        if let i = identidad { d["identidad"] = i.json() }
+        if let t = tercero { d["tercero"] = t.titulo; d["tercero_id"] = t.id }
         if !renglones.isEmpty {
             d["renglones"] = renglones.map { ["id": $0.id, "titulo": $0.titulo, "detalle": $0.detalle] }
             d["elige"] = elige
         }
+        return d
+    }
+}
+
+/// A2 · la identidad de lo que se va a tocar, como la da el sistema: ««Reproducir (k)» · botón», «En: Safari ·
+/// youtube.com», «Ventana: «Me at the zoo – YouTube»».
+struct IdentidadFicha: Equatable {
+    var nombre: String
+    var rol: String
+    var donde: String
+    var ventana: String? = nil
+
+    func json() -> [String: String] {
+        var d = ["nombre": nombre, "rol": rol, "donde": donde]
+        if let v = ventana { d["ventana"] = v }
         return d
     }
 }
@@ -121,26 +163,28 @@ struct PermisoMotor: Equatable {
     var clase: String
     var dato: String
     var opciones: [String] = ["permitir", "negar"]
-    /// M-2 · el dato (el comando, lo que manda la herramienta) NO cabe entero en la ficha.
-    var cortado = false
+    /// Permisos claros (1-dic) · cuántos caracteres más traía su dato y no caben ni en el tope: la cajita lo dice («…
+    /// recortado: N caracteres más») y se puede aprobar igual.
+    var resto = 0
     var nota: String = ""
     var pedido: Date? = nil
 
     static let clases: Set<String> = ["comando", "crear", "cambiar", "borrar", "leer", "buscar", "pagina", "internet", "otra"]
     /// Lo que solo lee o busca: se junta cuando hay varias («Atlas quiere leer 4 páginas»).
     static let bajoRiesgo: Set<String> = ["leer", "buscar", "pagina", "internet"]
-    static let topeDato = 600
+    /// Hasta dónde llega su dato ENTERO (el comando, lo que manda la herramienta): generoso, para que «Ver comando» lo
+    /// enseñe completo. El MISMO número que el puente (control/base.TOPE_DATO, escritorio/fichas_motor).
+    static let topeDato = 20000
 
-    /// Un renglón del evento → el permiso. Solo se leen `id`, `clase`, `dato`, `opciones`, `nota` y `pedido`: una frase
-    /// que venga de más («texto», «titulo»…) no se usa.
+    /// Un renglón del evento → el permiso. Solo se leen `id`, `clase`, `dato`, `resto`, `opciones`, `nota` y `pedido`: una
+    /// frase que venga de más («texto», «titulo»…) no se usa.
     static func de(_ o: [String: Any]) -> PermisoMotor? {
         guard let id = (o["id"] as? String).flatMap({ Texto.limpio($0, tope: 200) }), !id.isEmpty else { return nil }
         let c = (o["clase"] as? String) ?? "otra"
-        var p = PermisoMotor(id: id, clase: clases.contains(c) ? c : "otra",
-                             dato: Texto.limpio(o["dato"] as? String, tope: topeDato) ?? "")
-        // M-2 · el dato no cabe entero (lo dice el puente, o lo corta la app aquí): la ficha lo dice y no deja permitirlo
-        let crudo = (o["dato"] as? String) ?? ""
-        p.cortado = (o["cortado"] as? Bool) == true || crudo.count > topeDato
+        // su dato, hasta el tope (el mismo del puente); lo que pase se cuenta, junto con lo que ya no cupo en el puente
+        let dato = Texto.limpio(o["dato"] as? String, tope: Int.max) ?? ""
+        var p = PermisoMotor(id: id, clase: clases.contains(c) ? c : "otra", dato: String(dato.prefix(topeDato)))
+        p.resto = max(0, (o["resto"] as? NSNumber)?.intValue ?? 0) + max(0, dato.count - topeDato)
         let ops = ((o["opciones"] as? [String]) ?? []).filter { ["permitir", "permitir_turno", "negar"].contains($0) }
         if !ops.isEmpty { p.opciones = ops }
         p.nota = Texto.limpio(o["nota"] as? String, tope: 240) ?? ""
@@ -160,6 +204,9 @@ struct PermisoMotor: Equatable {
 /// Los textos de las fichas: catálogos fijos de la app. Lo único que no es de la app es el DATO (la dirección, el
 /// comando…), que va en `detalle` y nunca en el título.
 enum TextoFicha {
+    /// A2 · lo que la app sabe y el portero no, para armar la ficha de tocar: el modo que TÚ elegiste para ese agente y
+    /// el momento (¿estás en una llamada?, ¿se ve su ventana?). La pone ModosApp; sin ella, lo de fábrica.
+    static var escena: ((String, Destino) -> (Modo, Momento))?
     static let pieMotor = "de su motor"
     static let piePortero = "el portero de Compañero"
 
@@ -206,24 +253,14 @@ enum TextoFicha {
         var f = FichaBandeja(id: (despues ? "md:" : "m:") + agente + ":" + p.id, origen: .motor, tono: tono(p.clase, despues: despues),
                              estado: despues ? .despues : .esperando, agente: agente, nombre: n, color: color,
                              titulo: "\(n) \(despues ? "quería" : "quiere") \(frase)",
-                             principal: BotonFicha(id: despues ? "despues" : "permitir", titulo: despues ? "Permitir y seguir" : "Permitir"),
+                             principal: BotonFicha(id: despues ? "despues" : "permitir", titulo: "Sí"),
                              llego: p.pedido ?? ahora)
-        f.detalle = p.dato
+        f.detalle = p.resto > 0 ? (p.dato.isEmpty ? "" : p.dato + "\n") + recortado(p.resto) : p.dato
         f.detalleTipo = tipoDeDato(p.clase)
         if f.detalleTipo == "url" { f.sitio = Destino.host(p.dato) }
         f.clase = p.clase
         f.deMotor = [p.id]
         f.pie = pieMotor + (motor.isEmpty ? "" : " · " + motor) + (despues ? " · un solo uso" : "")
-        if p.cortado {
-            // M-2 · lo que no se ve entero no se aprueba aquí: solo «No». Para permitirlo, se ve completo en la página.
-            f.cortado = true
-            f.tono = .coral
-            f.detalle = p.dato + " …"
-            f.principal = BotonFicha(id: "no", titulo: despues ? "Descartar" : "No permitir")
-            f.conNo = false
-            f.pie = "No cabe entero aquí: para permitirlo, velo completo en la página de Workspace · " + f.pie
-            return f
-        }
         if !despues, p.opciones.contains("permitir_turno") {
             f.segundo = BotonFicha(id: "permitir_turno", titulo: "Sí, y lo demás de esa carpeta")
             if !p.nota.isEmpty { f.pie += " · " + p.nota }
@@ -231,12 +268,16 @@ enum TextoFicha {
         return f
     }
 
-    /// Varias del mismo tipo y bajo riesgo, juntas: «Atlas quiere leer 4 páginas · [Permitir las 4] [Ver una por una]».
+    /// El renglón de la cajita cuando su dato pasaba el tope: lo que no se ve, contado.
+    static func recortado(_ n: Int) -> String { "… recortado: \(n) \(n == 1 ? "carácter" : "caracteres") más" }
+
+    /// Varias del mismo tipo y bajo riesgo, juntas: «Atlas quiere leer 4 páginas · [Sí] [Ver una por una]» (el «Sí» es a
+    /// las 4: lo dice la pregunta).
     static func grupo(_ fs: [FichaBandeja], clave: String) -> FichaBandeja {
         let p = fs[0], n = fs.count, despues = p.estado == .despues
         var g = FichaBandeja(id: "g:" + clave, origen: .motor, tono: p.tono, estado: p.estado, agente: p.agente, nombre: p.nombre,
                              color: p.color, titulo: "\(p.nombre) \(despues ? "quería" : "quiere") \(varias(p.clase, n))",
-                             principal: BotonFicha(id: "todas", titulo: "Permitir las \(n)" + (despues ? " y seguir" : "")),
+                             principal: BotonFicha(id: "todas", titulo: "Sí"),
                              llego: fs.map { $0.llego }.min() ?? p.llego)
         g.segundo = BotonFicha(id: "sueltas", titulo: "Ver una por una")
         g.conNo = false                       // «No» está en cada una («Ver una por una»)
@@ -248,19 +289,32 @@ enum TextoFicha {
         return g
     }
 
-    /// El botón de una ficha del portero, por lo que haría.
-    static func boton(_ f: Ficha) -> String {
-        let b: String
-        switch f.detalleTipo {
-        case "finder": b = "Enseñar"
-        case "url", "ruta", "carpeta", "app": b = "Abrir"
-        default: b = "Hacerlo"
-        }
-        return f.sostenerMs > 0 ? "Mantén para \(b.lowercased())" : b
-    }
+    /// El botón de una ficha del portero: «Sí» (diseño B: la pregunta dice qué hará; todo se contesta con UN clic).
+    static func boton(_ f: Ficha) -> String { "Sí" }
 
     /// La ficha de una acción del monito, con el veredicto del portero (CONTRATO_PORTERO_FICHAS.md).
     static func dePortero(_ f: Ficha, nombre: String, color: String, ahora: Date) -> FichaBandeja {
+        // A2 · una ficha de TOCAR (CONTRATO_A2.md §1): la arma `deTocar` con la identidad que dio el sistema (`objetivo`)
+        if let o = f.objetivo, let t = f.toque, let tipo = TipoTocar(rawValue: t.tipo) {
+            let (elegido, m0) = escena?(f.agente, o) ?? (Modo.segundoPlano, Momento())
+            var m = m0
+            let por = f.vivoPor ?? []
+            m.coral = m.coral || por.contains("coral")
+            m.antesNoCambio = m.antesNoCambio || por.contains("tras_sin_cambio")
+            var b = deTocar(id: f.id, tipo: tipo, objetivo: IdentidadObjetivo.de(o), tono: f.tono == .coral ? .coral : .ambar, agente: f.agente,
+                            nombre: nombre, color: color, elegido: elegido, momento: m, ofreceVerlo: f.ofreceEnVivo == true, texto: t.texto,
+                            leyo: f.leyo.map { "leyó: " + $0 }, casilla: f.recordable != nil ? f.recordarTexto : nil, deshacer: f.deshacer, ahora: ahora)
+            // lo demás del toque, con etiquetas de la app: hacia dónde desplaza, hasta qué texto, cuántos pasos
+            if let h = t.hasta { b.partes.append(ParteFicha(etiqueta: "Hasta", valor: h)) } else if let h = t.hacia { b.partes.append(ParteFicha(etiqueta: "Hacia", valor: h)) }
+            if let n = t.pasos { b.partes.append(ParteFicha(etiqueta: "Pasos", valor: String(n))) }
+            if t.bajaPrimero { b.partes.append(ParteFicha(etiqueta: "Antes", valor: "bajo hasta que se vea")) }
+            if f.noVenia == true { b.leyo = (b.leyo.map { $0 + " · " } ?? "") + "esto no venía en tu mensaje" }
+            b.puedeOlvidar = f.puedeOlvidar
+            b.resaltarCasilla = b.casilla != nil && f.ofrecerRecordar
+            b.armaMs = max(f.armaMs, Tarjeta.armaMs)
+            if f.prende == "tocar" { b.pie = "Con tu «Hazlo», \(b.nombre) podrá tocar y desplazar, preguntándote · " + b.pie }
+            return b
+        }
         var b = FichaBandeja(id: "p:" + f.id, origen: .portero, tono: f.tono == .coral ? .coral : .ambar, agente: f.agente,
                              nombre: nombreLimpio(nombre, f.agente), color: color, titulo: f.titulo,
                              principal: BotonFicha(id: "hazlo", titulo: boton(f)), llego: ahora)
@@ -276,7 +330,6 @@ enum TextoFicha {
         if b.tono != .coral, f.recordable != nil, let t = f.recordarTexto { b.casilla = t; b.resaltarCasilla = f.ofrecerRecordar }
         b.pie = piePortero + (f.motivo.isEmpty || b.tono != .coral ? "" : " · " + f.motivo)
         b.armaMs = max(f.armaMs, Tarjeta.armaMs)
-        b.sostenerMs = f.sostenerMs
         return b
     }
 
@@ -324,7 +377,6 @@ enum TextoFicha {
         x.principal = BotonFicha(id: "otra_vez", titulo: "Pedírselo otra vez")
         x.segundo = nil
         x.casilla = nil
-        x.sostenerMs = 0
         x.conNo = true
         x.pie = motivo.isEmpty ? "lo que había en pantalla ya cambió" : motivo
         return x
@@ -335,7 +387,7 @@ enum TextoFicha {
     static func primera(_ f: Ficha, nombre: String, color: String, ahora: Date) -> FichaBandeja {
         var b = dePortero(f, nombre: nombre, color: color, ahora: ahora)
         b.titulo = "¿Dejo que \(b.nombre) abra cosas en tu Mac? Empiezo con \(f.objeto)"
-        b.principal = BotonFicha(id: "hazlo", titulo: f.sostenerMs > 0 ? "Mantén para decir que sí" : "Sí")
+        b.principal = BotonFicha(id: "hazlo", titulo: "Sí")
         b.casilla = "Para todos mis agentes"
         b.casillaMarcada = true
         b.resaltarCasilla = false
@@ -409,15 +461,56 @@ enum TextoFicha {
         return b
     }
 
-    /// «Atlas te pregunta · [Contestar]»: la pregunta misma (texto del agente) NO va en la ficha; se contesta en su burbuja.
+    /// «Atlas te pregunta · [Contestar]»: la pregunta misma (texto del agente) NO va en la ficha; se contesta en su chat.
     static func pregunta(agente: String, nombre: String, color: String, ahora: Date) -> FichaBandeja {
         var b = FichaBandeja(id: "q:" + agente, origen: .aviso, tono: .lavanda, agente: agente, nombre: nombreLimpio(nombre, agente),
                              color: color, titulo: "\(nombreLimpio(nombre, agente)) te pregunta",
                              principal: BotonFicha(id: "contestar", titulo: "Contestar"), llego: ahora)
         b.noTitulo = "Luego"
-        b.pie = "su pregunta está en su burbuja"
+        b.pie = "su pregunta está en su chat: «Contestar» lo abre"
         b.armaMs = 0
         return b
+    }
+
+    /// El id de la ficha de una propuesta de encargo.
+    static func idPropuesta(_ id: String) -> String { "enc:" + id }
+
+    /// 30-nov · la propuesta de encargo con el chat cerrado: SU ficha junto al nido, con «Encargar» y «Ahora no» (antes
+    /// se quedaba invisible en una burbuja cerrada y se rendía sola). La arma la app con lo suyo: lo que TÚ pediste (tus
+    /// últimos mensajes o el botón que apretaste), el archivo de verdad, la plantilla y lo que puede (Propuesta.nivel). El
+    /// título que puso el agente NO va. `casilla`: con un motor que Workspace no acota, encargarlo pide marcar «igual que
+    /// en su página» (como en la tarjeta del chat); sin marcarla no se encarga.
+    /// `cambio` (1-dic): un cambio a algo que ya te entregó: (su nombre, la versión que sigue). La ficha dice «Cambiar
+    /// «X» → v2» y la v2 sale junto a la anterior.
+    static func propuesta(id: String, agente: String, nombre: String, color: String, pedido: String, puede: String,
+                          archivo: String?, plantilla: String?, casilla: String?, ahora: Date,
+                          cambio: (nombre: String, v: Int)? = nil) -> FichaBandeja {
+        let quien = nombreLimpio(nombre, agente)
+        let lo = String(pedido.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1000))
+        var b = FichaBandeja(id: idPropuesta(id), origen: .aviso, tono: .ambar, agente: agente, nombre: quien, color: color,
+                             titulo: cambio.map { "\(quien) propone: cambiar «\($0.nombre)» → v\($0.v)" }
+                                ?? "\(quien) propone encargarlo en segundo plano",
+                             principal: BotonFicha(id: "encargar", titulo: cambio.map { "Hacer la v\($0.v)" } ?? "Encargar"),
+                             llego: ahora)
+        b.detalle = lo
+        var partes = [ParteFicha(etiqueta: "Pediste", valor: lo)]
+        if let c = cambio { partes.append(ParteFicha(etiqueta: "Cambia", valor: c.nombre + " (queda junto a la anterior)")) }
+        if let a = archivo, !a.isEmpty { partes.append(ParteFicha(etiqueta: "Lleva", valor: a)) }
+        if let p = plantilla, !p.isEmpty { partes.append(ParteFicha(etiqueta: "Usa", valor: p)) }
+        partes.append(ParteFicha(etiqueta: "Puede", valor: puede))
+        b.partes = partes
+        b.segundo = BotonFicha(id: "chat", titulo: "Verla en el chat")
+        b.noTitulo = "Ahora no"
+        b.casilla = casilla
+        b.pie = "Encargo · lo hace su conversación de trabajo y te aviso al terminar"
+        return b
+    }
+
+    /// Pasó su tiempo (la herramienta del agente ya no espera): la ficha lo dice y se queda. Si la apruebas, igual se hace.
+    static func propuestaVencida(_ b: FichaBandeja) -> FichaBandeja {
+        var x = b
+        x.pie = "Ya no te espera: si lo encargas, lo hace en segundo plano y te aviso al terminar"
+        return x
     }
 
     /// Al tercer OK del mismo tipo: «Ya van 3. ¿Dejo de preguntarte para abrir apps?».
@@ -437,12 +530,17 @@ enum TextoFicha {
     }
 }
 
-/// La bandeja: qué fichas hay, si está doblada y qué se ve.
+/// La bandeja: qué fichas hay, cuál está abierta, si está doblada y qué cabecitas se ven.
+///
+/// Diseño decidido (28-nov, F1-a · F3-b · F5-c · F2-a): UNA ficha abierta a la vez, como globo del nido. Si hay varias,
+/// sus cabecitas van en columna arriba del nido (la abierta, marcada); de más de 4 se ven 3 y «+N». Al contestar la
+/// abierta se abre sola la que sigue («2 de 5»). ~20 s sin tocarla, se dobla en su cabecita (las cabecitas se quedan).
+/// La abierta no cambia sola cuando llega otra: la nueva sale como cabecita (lo que vas a apretar no se mueve).
 struct Bandeja {
-    /// Sin tocarla este rato, se dobla (queda el número en el monito y el puntito en su carita de la barra de menú).
+    /// Sin tocarla este rato, se dobla en su cabecita (queda el número en el monito y el puntito en la barra de menú).
     static let plegarA: TimeInterval = 20
-    /// Lo más que se ve a la vez; lo demás, «ver todas».
-    static let tope = 3
+    /// Hasta cuántas cabecitas se ven todas; de más, se ven 3 y «+N».
+    static let cabezas = 4
     /// «Abrí YouTube · [Cerrar]» se va sola.
     static let hechaSeVa: TimeInterval = 12
     /// M-1 · «Ya pasó · [Pedírselo otra vez]» tampoco se queda para siempre: a los 15 min se va sola. («Para después» NO
@@ -451,8 +549,8 @@ struct Bandeja {
     /// Desde cuándo está caducada cada una (su rato cuenta desde que caducó, no desde que llegó).
     private var caduco: [String: Date] = [:]
 
-    /// M-1 · qué tan arriba va: primero lo que tiene a un agente ESPERANDO tu clic, luego lo de después, luego lo que
-    /// ya pasó y al final lo que ya quedó. Así una ficha nueva nunca cae detrás de «Ver todas» por culpa de las viejas.
+    /// M-1 · en qué lugar de la fila va: primero lo que tiene a un agente ESPERANDO tu clic, luego lo de después, luego
+    /// lo que ya pasó y al final lo que ya quedó. Así la primera cabecita (junto al nido) es lo que te necesita ahora.
     static func urgencia(_ e: EstadoFicha) -> Int {
         switch e {
         case .esperando: return 0
@@ -467,9 +565,18 @@ struct Bandeja {
     private(set) var fichas: [FichaBandeja] = []
     private(set) var plegada = true
     private(set) var tocada = Date.distantPast
-    var verTodas = false
     /// Los grupos que pediste ver «una por una».
     private(set) var sueltos: Set<String> = []
+    /// La que está abierta (su id en la vista: la ficha o su grupo «g:…»). nil: no hay ninguna.
+    private(set) var abierta: String?
+    /// Cuántas contestaste en esta tanda: «2 de 5» es la segunda de las cinco. Vuelve a 0 al vaciarse o al doblarse.
+    private(set) var respondidas = 0
+    /// La vista de la última vez (para saber cuál «sigue» cuando se va la abierta).
+    private var antes: [String] = []
+    /// 30-nov · las que ya se doblaron (tú o sus 20 s) o llegaron ya vistas (lo que pedía en el chat que cerraste): no se
+    /// despliegan solas. Al contestar la que tienes abierta no se abre sola una de estas: se dobla todo. Una ficha NUEVA
+    /// sí sale (es el aviso); tu clic en el monito (o en su cabecita) las vuelve a enseñar.
+    private(set) var dobladas: Set<String> = []
 
     func ficha(_ id: String) -> FichaBandeja? { fichas.first { $0.id == id } }
 
@@ -479,9 +586,12 @@ struct Bandeja {
     var punto: Bool { plegada && cuenta > 0 }
     var vacia: Bool { fichas.isEmpty }
 
-    /// Llega (o cambia) una ficha. Una nueva despliega la bandeja y cuenta como «tocada» (sus 20 s empiezan).
+    /// Llega (o cambia) una ficha. Una nueva despliega la bandeja y cuenta como «tocada» (sus 20 s empiezan). Si estaba
+    /// doblada, se abre la que llegó (sola: lo que doblaste se queda doblado); si ya había una abierta, esa se queda y la
+    /// nueva sale en su cabecita. `desplegar` false: ya la viste (lo que pedía en el chat que cerraste) y llega doblada,
+    /// con su cabecita y su número.
     @discardableResult
-    mutating func poner(_ f: FichaBandeja, ahora: Date) -> Llegada {
+    mutating func poner(_ f: FichaBandeja, ahora: Date, desplegar: Bool = true) -> Llegada {
         if f.estado == .caducada { if caduco[f.id] == nil { caduco[f.id] = ahora } } else { caduco[f.id] = nil }
         if let i = fichas.firstIndex(where: { $0.id == f.id }) {
             if fichas[i] == f { return .igual }
@@ -489,11 +599,20 @@ struct Bandeja {
             x.llego = fichas[i].llego
             if fichas[i] == x { return .igual }
             fichas[i] = x
+            acomodar()
             return .cambio
         }
         fichas.append(f)
+        if !desplegar {
+            dobladas.insert(f.id)
+            acomodar()
+            return .nueva
+        }
+        dobladas.remove(f.id)
+        if plegada || abierta == nil { abierta = idEnVista(f.id) }
         plegada = false
         tocada = ahora
+        acomodar()
         return .nueva
     }
 
@@ -502,7 +621,8 @@ struct Bandeja {
         guard let i = fichas.firstIndex(where: { $0.id == id }) else { return nil }
         let f = fichas.remove(at: i)
         caduco[id] = nil
-        if fichas.count <= Bandeja.tope { verTodas = false }
+        dobladas.remove(id)
+        acomodar()
         return f
     }
 
@@ -512,9 +632,9 @@ struct Bandeja {
     mutating func ponerDeMotor(agente: String, _ nuevas: [FichaBandeja], ahora: Date) -> Int {
         let ids = Set(nuevas.map { $0.id })
         fichas.removeAll { $0.origen == .motor && $0.agente == agente && !ids.contains($0.id) }
+        acomodar()
         var n = 0
         for f in nuevas where poner(f, ahora: ahora) == .nueva { n += 1 }
-        if fichas.count <= Bandeja.tope { verTodas = false }
         return n
     }
 
@@ -522,37 +642,72 @@ struct Bandeja {
     mutating func tocar(ahora: Date) { tocada = ahora }
 
     /// Un clic en el monito con algo pendiente: se despliega (NO cancela nada). → false si no había nada que enseñar.
+    /// Lo pediste tú: lo doblado vuelve a estar a la mano (al contestar una, se abre la que sigue).
     mutating func desplegar(ahora: Date) -> Bool {
         guard !fichas.isEmpty else { return false }
+        dobladas = []
+        plegada = false
+        tocada = ahora
+        acomodar()
+        return true
+    }
+
+    /// Un clic en una cabecita: se abre su ficha (y la bandeja se despliega). → false si ya no está.
+    @discardableResult
+    mutating func abrir(_ id: String, ahora: Date) -> Bool {
+        guard vista().contains(where: { $0.id == id }) else { return false }
+        miembros(id).forEach { dobladas.remove($0.id) }
+        abierta = id
         plegada = false
         tocada = ahora
         return true
     }
 
-    mutating func plegar() { plegada = true; verTodas = false }
+    /// Se dobla (tú o sus 20 s): lo que había queda doblado y no se vuelve a desplegar solo.
+    mutating func plegar() { plegada = true; respondidas = 0; dobladas = Set(fichas.map { $0.id }) }
 
-    mutating func soltar(_ clave: String) { sueltos.insert(clave) }
+    /// ¿Lo que se ve con ese id (la ficha o su grupo) está doblado? (todas las suyas)
+    func doblada(_ idVista: String) -> Bool {
+        let ms = miembros(idVista)
+        return !ms.isEmpty && ms.allSatisfy { dobladas.contains($0.id) }
+    }
+
+    /// «Ver una por una»: el grupo se abre en sus fichas (y queda abierta la primera de ellas).
+    mutating func soltar(_ clave: String) {
+        let primera = fichas.first { Bandeja.claveGrupo($0) == clave }?.id
+        sueltos.insert(clave)
+        if abierta == "g:" + clave { abierta = primera }
+        acomodar()
+    }
 
     /// Cada rato: lo hecho se va solo y, sin tocarla 20 s, se dobla. → true si algo cambió.
     mutating func tic(ahora: Date) -> Bool {
         var cambio = false
-        let antes = fichas.count
+        let n0 = fichas.count
         fichas.removeAll { $0.estado == .hecha && ahora.timeIntervalSince($0.llego) >= Bandeja.hechaSeVa }
         fichas.removeAll { $0.estado == .caducada && ahora.timeIntervalSince(caduco[$0.id] ?? $0.llego) >= Bandeja.caducadaSeVa }
-        if fichas.count != antes { cambio = true; caduco = caduco.filter { k, _ in fichas.contains { $0.id == k } } }
-        if fichas.isEmpty { if !plegada { plegada = true; cambio = true }; verTodas = false; return cambio }
+        if fichas.count != n0 { cambio = true; caduco = caduco.filter { k, _ in fichas.contains { $0.id == k } }; acomodar() }
+        if fichas.isEmpty { if !plegada { plegada = true; cambio = true }; return cambio }
         if !plegada, ahora.timeIntervalSince(tocada) >= Bandeja.plegarA { plegar(); cambio = true }
         return cambio
     }
 
     static func claveGrupo(_ f: FichaBandeja) -> String? {
-        guard f.origen == .motor, !f.cortado, PermisoMotor.bajoRiesgo.contains(f.clase), f.estado == .esperando || f.estado == .despues else { return nil }
+        guard f.origen == .motor, PermisoMotor.bajoRiesgo.contains(f.clase), f.estado == .esperando || f.estado == .despues else { return nil }
         return f.agente + "|" + f.clase + "|" + f.estado.rawValue
     }
 
-    /// Lo que se pinta: las del mismo tipo y bajo riesgo juntas, ORDENADAS por lo que te necesita ahora (M-1: esperando,
-    /// la más nueva arriba; luego después, ya pasó y hecho, en su orden de llegada), y el tope de 3.
-    func vista() -> (tarjetas: [FichaBandeja], ocultas: Int) {
+    /// El id con que se ve una ficha: ella misma, o su grupo si va junta con otras.
+    func idEnVista(_ id: String) -> String {
+        guard let f = ficha(id), let k = Bandeja.claveGrupo(f), !sueltos.contains(k),
+              fichas.filter({ Bandeja.claveGrupo($0) == k }).count >= 2 else { return id }
+        return "g:" + k
+    }
+
+    /// Todas, como se ven: las del mismo tipo y bajo riesgo juntas, en FILA por lo que te necesita ahora (M-1: primero
+    /// las que esperan, por orden de llegada, como una fila: la que lleva más rato esperando va junto al nido; luego
+    /// después, ya pasó y hecho, en su orden de llegada).
+    func vista() -> [FichaBandeja] {
         var grupos: [String: [FichaBandeja]] = [:]
         for f in fichas { if let k = Bandeja.claveGrupo(f), !sueltos.contains(k) { grupos[k, default: []].append(f) } }
         var out: [FichaBandeja] = [], hechos: Set<String> = []
@@ -561,14 +716,58 @@ struct Bandeja {
                 if hechos.insert(k).inserted { out.append(TextoFicha.grupo(g, clave: k)) }
             } else { out.append(f) }
         }
-        out = out.enumerated().sorted { a, b in
+        return out.enumerated().sorted { a, b in
             let ua = Bandeja.urgencia(a.element.estado), ub = Bandeja.urgencia(b.element.estado)
             if ua != ub { return ua < ub }
-            if ua == 0, a.element.llego != b.element.llego { return a.element.llego > b.element.llego }
+            if ua == 0, a.element.llego != b.element.llego { return a.element.llego < b.element.llego }
             return a.offset < b.offset
         }.map { $0.element }
-        if verTodas || out.count <= Bandeja.tope { return (out, 0) }
-        return (Array(out.prefix(Bandeja.tope)), out.count - Bandeja.tope)
+    }
+
+    /// La ficha abierta, como se ve (nil si no hay o si está doblada).
+    var laAbierta: FichaBandeja? {
+        guard !plegada, let a = abierta else { return nil }
+        return vista().first { $0.id == a }
+    }
+
+    /// Las cabecitas: en orden (la primera, junto al nido) y cuántas más no caben («+N»). Hasta 4 se ven todas; de más,
+    /// 3 y «+N», y la abierta siempre está entre las que se ven. Una sola ficha abierta no lleva cabecita (es su globo);
+    /// doblada, sí.
+    func cola() -> (cabezas: [FichaBandeja], mas: Int) {
+        let v = vista()
+        if v.count <= 1 { return (plegada ? v : [], 0) }
+        if v.count <= Bandeja.cabezas { return (v, 0) }
+        var c = Array(v.prefix(3))
+        if let a = abierta, !c.contains(where: { $0.id == a }), let x = v.first(where: { $0.id == a }) { c[2] = x }
+        return (c, v.count - 3)
+    }
+
+    /// La primera que no tiene cabecita a la vista (lo que abre «+N»).
+    func primeraOculta() -> String? {
+        let c = Set(cola().cabezas.map { $0.id })
+        return vista().first { !c.contains($0.id) }?.id
+    }
+
+    /// «2 de 5»: la abierta es la n-ésima de esta tanda (las que contestaste + las que quedan). nil si es una sola.
+    func posicion() -> (n: Int, de: Int)? {
+        let quedan = vista().count, total = respondidas + quedan
+        guard total > 1, quedan > 0 else { return nil }
+        return (respondidas + 1, total)
+    }
+
+    /// Tras cada cambio: si la abierta se fue, se abre sola la que sigue (la primera de la fila, junto al nido) y cuenta
+    /// como una contestada; vacía, la tanda vuelve a empezar.
+    private mutating func acomodar() {
+        let v = vista().map { $0.id }
+        defer { antes = v }
+        dobladas = dobladas.filter { d in fichas.contains { $0.id == d } }
+        if v.isEmpty { abierta = nil; respondidas = 0; return }
+        if let a = abierta, v.contains(a), plegada || !doblada(a) { return }
+        if abierta != nil, v.count < antes.count { respondidas += 1 }
+        // la que sigue es la primera que NO doblaste; si todas lo están, se dobla todo (nada se despliega solo)
+        if let sigue = v.first(where: { !doblada($0) }) { abierta = sigue; return }
+        abierta = v[0]
+        if !plegada { plegada = true; respondidas = 0 }
     }
 
     /// Los miembros de una ficha (ella misma, o las de su grupo).
@@ -578,6 +777,178 @@ struct Bandeja {
             return fichas.filter { Bandeja.claveGrupo($0) == k }
         }
         return ficha(id).map { [$0] } ?? []
+    }
+}
+
+/// 30-nov · el puntito de la barra de menú: cuántas cosas te esperan que NO están a la vista. Las fichas cuentan si están
+/// dobladas o el Compañero está escondido (nada suyo sale en pantalla); los toques (encargos que terminaron o te necesitan,
+/// respuestas que llegaron con el chat cerrado) cuentan siempre hasta que los ves. Al volver a verlo, ahí están.
+enum PuntoBarra {
+    static func cuantas(fichas: Int, plegada: Bool, escondida: Bool, toques: Int) -> Int {
+        (plegada || escondida ? max(0, fichas) : 0) + max(0, toques)
+    }
+
+    /// Lo que se pinta junto a su carita: nada, «●» o «● 3» (de 10 en adelante, «● 9+»).
+    static func titulo(_ n: Int) -> String {
+        n <= 0 ? "" : n == 1 ? "●" : "● " + (n > 9 ? "9+" : String(n))
+    }
+
+    static func ayuda(_ n: Int) -> String {
+        n <= 0 ? "Workspace Compañero · ⌥ Espacio"
+            : n == 1 ? "Workspace Compañero · tienes algo esperándote (un clic en el monito lo enseña)"
+            : "Workspace Compañero · tienes \(n) cosas esperándote (un clic en el monito las enseña)"
+    }
+}
+
+/// R2 · el riesgo de una ficha, como se pinta: un medidor de 3 barritas que suben y se llenan, con su palabra. Sale de
+/// la MISMA lógica de siempre: su tono (lavanda · ámbar · coral · menta) y, en un permiso de su motor, su clase (lo que
+/// solo lee o busca es «Solo mira» aunque un agente esté esperando). El color de la ficha es el de su agente (R1-a).
+enum RiesgoFicha: String {
+    case mira, cambia, delicado, termino
+
+    /// Cuántas barritas se llenan (0: «Terminó» lleva su palomita).
+    var barras: Int {
+        switch self {
+        case .mira: return 1
+        case .cambia: return 2
+        case .delicado: return 3
+        case .termino: return 0
+        }
+    }
+
+    var palabra: String {
+        switch self {
+        case .mira: return "Solo mira"
+        case .cambia: return "Cambia algo"
+        case .delicado: return "Delicado"
+        case .termino: return "Terminó"
+        }
+    }
+
+    var color: String {
+        switch self {
+        case .mira: return "#9db4ff"
+        case .cambia: return "#ffcf7a"
+        case .delicado: return "#ff8f86"
+        case .termino: return "#9fe3b0"
+        }
+    }
+
+    static func de(_ f: FichaBandeja) -> RiesgoFicha {
+        if f.estado == .hecha || f.tono == .menta { return .termino }
+        if f.tono == .coral { return .delicado }
+        if f.origen == .motor, PermisoMotor.bajoRiesgo.contains(f.clase) { return .mira }
+        return f.tono == .ambar ? .cambia : .mira
+    }
+}
+
+/// El armado (28-nov, igual para todas): lo que aprueba se activa a los `armaMs` (0.6 s) de verse, y solo cuenta el clic
+/// de una persona (BotonTarjeta). 1-dic: lo delicado ya no pide bajar hasta el final de su dato; se arma igual que todas.
+enum ArmadoFicha {
+    static func armada(ms: Double, armaMs: Int) -> Bool { ms >= Double(armaMs) }
+}
+
+/// 1-dic · el dato (el comando, la ruta, la dirección, el borrador) va escondido de fábrica, también en lo delicado: el
+/// mensaje va primero. Un enlace chico lo abre ENTERO (con su barrita si no cabe) y dice qué es; abierto, «Ocultar».
+enum VerDato {
+    static let ocultar = "Ocultar"
+
+    static func etiqueta(_ tipo: String) -> String {
+        switch tipo {
+        case "comando": return "Ver comando"
+        case "ruta": return "Ver archivo"
+        case "url": return "Ver página"
+        default: return "Ver detalle"
+        }
+    }
+}
+
+/// Los colores de una ficha: los de su agente (R1-a). «#rrggbb» → componentes 0…1.
+enum ColorFicha {
+    static let fondo = "#1c1d25"
+    static let deFabrica = "#8b5cf6"
+
+    static func rgb(_ s: String) -> (r: Double, g: Double, b: Double)? {
+        var h = s.trimmingCharacters(in: .whitespaces)
+        if h.hasPrefix("#") { h.removeFirst() }
+        guard h.count == 6, let n = UInt32(h, radix: 16) else { return nil }
+        return (Double((n >> 16) & 255) / 255, Double((n >> 8) & 255) / 255, Double(n & 255) / 255)
+    }
+
+    /// Como `color-mix(in srgb, a p, b)`: el globo es su color al 22 % sobre el fondo oscuro.
+    static func mezcla(_ a: String, _ p: Double, _ b: String = fondo) -> (r: Double, g: Double, b: Double) {
+        let x = rgb(a) ?? rgb(deFabrica)!, y = rgb(b) ?? rgb(fondo)!
+        return (x.r * p + y.r * (1 - p), x.g * p + y.g * (1 - p), x.b * p + y.b * (1 - p))
+    }
+
+    /// ¿Es claro? (entonces las letras sobre él van oscuras; si no, claras). La misma regla que los monitos de la página.
+    static func claro(_ s: String) -> Bool {
+        let c = rgb(s) ?? rgb(deFabrica)!
+        return (c.r * 255 * 299 + c.g * 255 * 587 + c.b * 255 * 114) / 1000 > 150
+    }
+}
+
+/// La forma de cada monito, para su cabecita (las mismas siluetas de la página: web/front/src/10_monitos.js, PATH), en
+/// medidas de 0 a 100 con la y hacia abajo, y dónde van sus ojos (dos pastillas).
+enum FormaMonito {
+    static let caminos: [String: String] = [
+        "bolita": "M50 12C74 12 90 30 90 54S74 92 50 92 10 78 10 54 26 12 50 12Z",
+        "pico": "M50 10C58 10 64 20 72 34 82 52 92 66 92 78 92 90 82 94 50 94S8 90 8 78C8 66 18 52 28 34 36 20 42 10 50 10Z",
+        "cuadrito": "M28 14H72C84 14 90 20 90 32V74C90 86 84 92 72 92H28C16 92 10 86 10 74V32C10 20 16 14 28 14Z",
+        "gatito": "M18 30 16 8 38 22C42 21 46 20 50 20S58 21 62 22L84 8 82 30C88 38 91 46 91 56 91 78 74 92 50 92S9 78 9 56C9 46 12 38 18 30Z",
+        "fantasma": "M50 10C72 10 88 26 88 50V90L78 82 68 90 58 82 50 90 42 82 32 90 22 82 12 90V50C12 26 28 10 50 10Z",
+        "nube": "M30 92C16 92 8 84 8 72 8 60 16 52 26 52 26 36 38 24 54 24 68 24 78 34 80 46 90 48 94 58 94 66 94 82 84 92 70 92Z",
+    ]
+    /// Los centros de sus ojos (x) y su alto (y), como la página (40.6 y 61.9; 52 − 1.5, o 60 − 1.5 en pico y nube).
+    static let ojosX: [CGFloat] = [40.6, 61.9]
+    static func ojosY(_ forma: String) -> CGFloat { forma == "pico" || forma == "nube" ? 58.5 : 50.5 }
+    static let ojo = CGSize(width: 7.4, height: 16.8)
+
+    /// Su silueta (una forma que no conozco es «bolita»).
+    static func camino(_ forma: String) -> CGPath { leer(caminos[forma] ?? caminos["bolita"]!) }
+
+    /// Un camino de SVG con lo que usan estas siluetas (M, L, H, V, C, S, Q, Z; absolutos, con números repetidos).
+    static func leer(_ d: String) -> CGPath {
+        var toks: [String] = [], num = ""
+        func cerrar() { if !num.isEmpty { toks.append(num); num = "" } }
+        for ch in d {
+            if ch.isLetter && ch != "e" { cerrar(); toks.append(String(ch)) }
+            else if ch == "-" && !num.isEmpty && !num.hasSuffix("e") { cerrar(); num = "-" }
+            else if ch == " " || ch == "," { cerrar() }
+            else { num.append(ch) }
+        }
+        cerrar()
+        let p = CGMutablePath()
+        var i = 0, cmd = "M", cur = CGPoint.zero, ctl: CGPoint? = nil
+        func n() -> CGFloat { defer { i += 1 }; return CGFloat(Double(toks[i]) ?? 0) }
+        func hayNumero() -> Bool { i < toks.count && Double(toks[i]) != nil }
+        while i < toks.count {
+            if !hayNumero() { cmd = toks[i]; i += 1; if cmd == "Z" || cmd == "z" { p.closeSubpath(); ctl = nil; continue } }
+            guard hayNumero() else { continue }
+            switch cmd {
+            case "M":
+                cur = CGPoint(x: n(), y: n()); p.move(to: cur); cmd = "L"; ctl = nil
+            case "L":
+                cur = CGPoint(x: n(), y: n()); p.addLine(to: cur); ctl = nil
+            case "H":
+                cur = CGPoint(x: n(), y: cur.y); p.addLine(to: cur); ctl = nil
+            case "V":
+                cur = CGPoint(x: cur.x, y: n()); p.addLine(to: cur); ctl = nil
+            case "C":
+                let c1 = CGPoint(x: n(), y: n()), c2 = CGPoint(x: n(), y: n()), e = CGPoint(x: n(), y: n())
+                p.addCurve(to: e, control1: c1, control2: c2); ctl = c2; cur = e
+            case "S":
+                let c1 = ctl.map { CGPoint(x: 2 * cur.x - $0.x, y: 2 * cur.y - $0.y) } ?? cur
+                let c2 = CGPoint(x: n(), y: n()), e = CGPoint(x: n(), y: n())
+                p.addCurve(to: e, control1: c1, control2: c2); ctl = c2; cur = e
+            case "Q":
+                let c = CGPoint(x: n(), y: n()), e = CGPoint(x: n(), y: n())
+                p.addQuadCurve(to: e, control: c); ctl = nil; cur = e
+            default:
+                i += 1
+            }
+        }
+        return p
     }
 }
 
@@ -595,6 +966,9 @@ struct PedidoGuardado: Equatable {
     var correo: CorreoGuardado? = nil
     /// M-5 · lo pidió el SOCIO (su clic en «Abrir» de un enlace del chat), no el agente con sus manos.
     var delSocio = false
+    /// A2 · MF-4 · la base de «venía en tu mensaje» de un toque: lo que TÚ escribiste en ese turno (lo anota la app, nunca
+    /// el agente). Viaja con el pedido, exacta y una sola vez, al turno propio en que la app lo rehace al aprobarlo después.
+    var mensaje: String? = nil
 }
 
 struct CorreoGuardado: Equatable {
@@ -625,7 +999,11 @@ struct Despues {
     /// → false si no se puede guardar (depende de la pantalla): esa ficha caduca.
     @discardableResult
     mutating func guardar(_ id: String, _ g: PedidoGuardado) -> Bool {
-        guard !Despues.dependeDePantalla(g.pedido), !g.huellas.isEmpty else { return false }
+        // A2 · MF-4 · tocar depende de la pantalla, pero su huella puede traer el elemento EXACTO (app, ventana, página, rol,
+        // nombre, lugar y el identificador que da el sistema): entonces se guarda; al aprobarlo se vuelve a leer y, si cambió
+        // algo, ya pasó. Sin ese identificador, caduca como lo demás.
+        let exacto = g.pedido.tipoConocido?.deToque == true && g.huellas.allSatisfy { !$0.ident.isEmpty && $0.pid > 0 && !$0.rol.isEmpty }
+        guard !Despues.dependeDePantalla(g.pedido) || exacto, !g.huellas.isEmpty else { return false }
         var g = g
         if g.pedido.borrador || g.correo != nil {
             // el sello nunca se guarda: quedan sus tres datos, y el pedido sin marca de borrador
@@ -649,22 +1027,48 @@ struct Despues {
     mutating func olvidar(_ id: String) { guardados[id] = nil }
 }
 
-/// Dónde va la bandeja: pegada al monito, siempre en el mismo lugar (arriba de su nido, alineada con él). Si ahí está
-/// su burbuja abierta, a su lado (del lado del centro de la pantalla). Todo en coordenadas de AppKit.
+/// Dónde va cada cosa, pegada al monito y siempre en el mismo lugar. Todo en coordenadas de AppKit.
+///   · la ficha abierta: un globo al LADO del nido (hacia el centro de la pantalla), con su pico a la altura del monito;
+///     si ahí está su burbuja abierta, al lado de la burbuja (sin taparla);
+///   · las cabecitas: en columna ARRIBA del nido (abajo si el nido está arriba), centradas con él; si la burbuja está
+///     ahí, arriba de la ficha.
 enum LugarBandeja {
     static let hueco: CGFloat = 10
+    /// Lo que el globo se mete en el alto del nido (su pico queda frente al monito, no en su piso).
+    static let alzada: CGFloat = 6
 
-    static func marco(tam: CGSize, nido n: CGRect, lado l: Lado, ocupado: CGRect?, visible vf: CGRect) -> CGRect {
-        var x = l.h == "der" ? n.maxX - tam.width : n.minX
-        var y = l.v == "abajo" ? n.maxY + hueco : n.minY - hueco - tam.height
+    static func ficha(tam: CGSize, nido n: CGRect, lado l: Lado, ocupado: CGRect?, visible vf: CGRect) -> CGRect {
+        var x = l.h == "der" ? n.minX - hueco - tam.width : n.maxX + hueco
+        let y = l.v == "abajo" ? n.minY + alzada : n.maxY - alzada - tam.height
         var f = CGRect(x: x, y: y, width: tam.width, height: tam.height)
         if let o = ocupado, o.intersects(f) {
-            x = l.h == "der" ? o.minX - hueco - tam.width : o.maxX + hueco
-            y = l.v == "abajo" ? n.minY : n.maxY - tam.height
-            f.origin = CGPoint(x: x, y: y)
+            x = l.h == "der" ? min(f.minX, o.minX - hueco - tam.width) : max(f.minX, o.maxX + hueco)
+            f.origin.x = x
         }
-        f.origin.x = min(max(f.minX, vf.minX + 4), max(vf.minX + 4, vf.maxX - tam.width - 4))
-        f.origin.y = min(max(f.minY, vf.minY + 4), max(vf.minY + 4, vf.maxY - tam.height - 4))
+        return dentro(f, vf)
+    }
+
+    static func cola(tam: CGSize, nido n: CGRect, lado l: Lado, ficha fi: CGRect?, ocupado: CGRect?, visible vf: CGRect) -> CGRect {
+        var f = CGRect(x: n.midX - tam.width / 2, y: l.v == "abajo" ? n.maxY + hueco : n.minY - hueco - tam.height,
+                       width: tam.width, height: tam.height)
+        if let o = ocupado, o.intersects(f) {
+            if let fi = fi {
+                // la burbuja abierta arriba del nido: la columna sube por el lado de la ficha que da al nido
+                f.origin.x = l.h == "der" ? fi.maxX - tam.width : fi.minX
+                f.origin.y = l.v == "abajo" ? fi.maxY + hueco : fi.minY - hueco - tam.height
+            } else {
+                // doblada (sin ficha): las cabecitas, al lado del nido y de la burbuja, a la altura del nido
+                f.origin.x = l.h == "der" ? min(n.minX, o.minX) - hueco - tam.width : max(n.maxX, o.maxX) + hueco
+                f.origin.y = l.v == "abajo" ? n.minY : n.maxY - tam.height
+            }
+        }
+        return dentro(f, vf)
+    }
+
+    static func dentro(_ r: CGRect, _ vf: CGRect) -> CGRect {
+        var f = r
+        f.origin.x = min(max(f.minX, vf.minX + 4), max(vf.minX + 4, vf.maxX - f.width - 4))
+        f.origin.y = min(max(f.minY, vf.minY + 4), max(vf.minY + 4, vf.maxY - f.height - 4))
         return f
     }
 }

@@ -3,10 +3,12 @@
 
 La app lo corre como proceso hijo y le habla por líneas de JSON:
   · stdin  ← lo que haces en el monito: {"op": "mandar"|"responder"|"permiso"|"elegir"|"terminal"|"parar"|"contexto"|
-             "abrir"|"seguir"|"adjuntar", …}. `mandar` puede traer `contexto` (lo que tenías enfrente: la app de la Mac
-             lo toma al abrir la barra) y `sin_contexto` (lo quitaste con la ✕ del chip).
+             "abrir"|"adjuntar", …}. `mandar` puede traer `contexto` (lo que tenías enfrente: la app de la Mac
+             lo toma al abrir la barra) y `sin_contexto` (lo quitaste con la ✕ del chip); `mandar` y
+             `responder` traen `cid`, el id del mensaje (vuelve con su «respuesta»: CONTRATO_PUENTE.md).
   · stdout → lo que el monito pinta: {"t": "agentes"|"estado"|"parcial"|"respuesta"|"fin"|"pregunta"|"permiso"|"uso"|
-             "aviso"|"contexto"|"seguido"|"adjunto", …}
+             "aviso"|"contexto"|"adjunto", …}
+             (el contrato de las ops de entregas, encargos y motor: escritorio/CONTRATO_PUENTE.md)
 Modo escritorio: todo va a la conversación del ESCRITORIO de cada agente (canal «escritorio»), no a la de la página.
 La lógica vive en escritorio/cliente.Puente (probada con dobles); aquí solo los dos hilos: leer lo que llega y
 escuchar /api/v2/vivo. Si la página se apaga o cambia de puerto, el monito se duerme y se reconecta solo.

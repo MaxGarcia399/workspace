@@ -230,6 +230,9 @@ class Sondas:
     def openclaw_perfil(self):
         return openclaw_perfil()
 
+    def companero(self):
+        return companero_instalado()
+
     def registro(self):
         from arquitectura import verificacion
         return verificacion._registro(time.time())
@@ -1055,9 +1058,22 @@ def _fila_skills(motor, nombre, cab, ficha, ctx):
     return fila("skills", OK, "Van donde las lee %s al abrir un agente con él." % nombre, None, "skills.paquete")
 
 
+def companero_instalado():
+    """¿Workspace Compañero está en esta máquina (su app armada, o abierta)? 30-nov: el hub ya no le habla a los motores
+    por su canal (ACP, `claude -p`, app-server, serve): cada agente se abre con su CLI oficial. Solo el Compañero lo
+    usa, y la fila «canal» (con su saludo) sale solo donde está. Falla-suave: sin saberlo, no."""
+    try:
+        from escritorio import abrir, visible
+        if not visible.disponible():
+            return False
+        return bool(abrir.pid_abierto()) or os.path.isdir(abrir.ruta_app())
+    except Exception:
+        return False
+
+
 def _fila_canal(motor, nombre, ctx, guardado, saludar_ya):
-    if motor in SIN_PAGINA:
-        return None
+    if motor in SIN_PAGINA or not ctx.get("companero"):
+        return None                           # sin el Compañero, nadie le habla por ese canal: la fila no sale
     via = CANAL.get(motor, "")
     titulo = "Canal de la página · " + via if via else None
     if motor in SALUDO:
@@ -1304,9 +1320,13 @@ def contexto(sondas=None, ahora=None):
         oc = s.openclaw_perfil()
     except Exception:
         oc = (None, "")
+    try:
+        companero = bool(s.companero())
+    except Exception:
+        companero = False
     ctx = {"sondas": s, "ahora": ahora, "nucleo": nucleo, "paquete": s.paquete(), "lanzador": lanzador,
            "registro": s.registro(), "usos": usos, "proteccion": proteccion, "agentes_de": agentes_de,
-           "mcp": mcp, "saludos": {}, "ids": ids, "instalado": instalado, "openclaw": oc}
+           "mcp": mcp, "saludos": {}, "ids": ids, "instalado": instalado, "openclaw": oc, "companero": companero}
     memo = {}
 
     def codex_confianza(agentes_):
@@ -1461,7 +1481,7 @@ def revisar(motores=None, saludar=None, sondas=None, state_dir=None, ahora=None,
             cuales.append(m)
     if cambios and saludar is not True:
         saludar = sorted(set(saludar or ()) | set(cambios))
-    toca = [m for m in cuales if m in SALUDO and (
+    toca = [m for m in cuales if m in SALUDO and ctx["companero"] and (
         saludar is True or (saludar not in (None, True) and m in saludar) or not vigente(
             next((f for f in (prev_m.get(m) or {}).get("filas") or () if f.get("id") == "canal"), None),
             ctx["ahora"]))]

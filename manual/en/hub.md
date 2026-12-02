@@ -1,10 +1,15 @@
 # The hub and its keys
 
 The **hub** is what you see when you type `workspace`. It opens on **Inicio** (home): at the top,
-**Buscar** (search), **Navegador** (browser), **Guía** (guide) and ✕; in the middle, the card of
-the chosen agent (its little character, its name and its engine) with **Conversar** (talk) and
+**Buscar** (search), **Compañero** (on Mac and Windows), **Guía** (guide) and ✕; in the middle, the card of
+the chosen agent (its little character, its name and its engine) with **Abrir** (open) and
 **Sesiones** (sessions); at the bottom, a row with the sections. The first time you open it a
 short guide shows up; see it again with `?` or with **Guía**.
+
+Each agent opens in its official program (Claude Code, Codex…): **Abrir** shows its sessions so
+you start a new one or pick up an earlier one, with the engine you chose. The chat inside the hub
+is on pause; what you talked about there is still saved (with Claude Code and OpenCode you pick it
+up in their session list).
 
 If you have no agents yet, the hub opens with the card to add the first one.
 
@@ -51,28 +56,59 @@ The full list, depending on where you are, is in **Ayuda › Teclas** (or F1). T
 | Esc | go back one level |
 | `q` | quit (outside the typing box) |
 
-In Inicio, ← → bring in the next agent and ↑ ↓ change its engine (saved by itself). Enter talks
-to it, or does what its engine needs (for example, signing in). The `s` key opens its sessions in
-its official program and `n`, the browser version. Other letters search for an agent or a
-section; `/` searches even if you type `s`, `n` or `q`.
+In Inicio, ← → bring in the next agent and ↑ ↓ change its engine (saved by itself). Enter opens
+its sessions in its official program, or does what its engine needs (for example, signing in).
+The `s` key opens its sessions too. Other letters search for an agent or a section; `/` searches even if you
+type `s` or `q`.
 
 ## The digits
 
-The digits `1` … `9` go straight to that agent, in the order of your agents: the first one is
+The digits `1` … `9` open that agent's sessions directly, in the order of your agents: the first one is
 `1`, the second `2`, and so on. From the tenth on, use the arrows or the search. `q` drops you
 to your terminal.
 
-## Workspace in your browser
+## Your Companion
 
-**Navegador ↗** (at the top of Inicio, or the `n` key) opens your browser on Workspace's local
-page, only on this computer, and the hub stays where it was. There is a single page per computer:
-if it is already open (from another hub or with `workspace web`), that one is opened again. Close
-it with «Apagar» (shut down) on the page; it also shuts down by itself after a day with nobody
-using it. To have it open by itself every time you open Workspace in a terminal, turn on
-**Abrir Workspace en el navegador al iniciar** (open Workspace in the browser at start) in
-Ajustes › General: it only does so when no other hub is open on this computer.
+**Workspace Compañero** (Companion) is Workspace's desktop app, on Mac and Windows: a little
+character in a corner of your screen that you ask your agents things through without leaving what
+you're doing. It keeps its own conversations (its history, drafts, engine and tasks), separate from
+the terminal's: nothing you ask it ever lands in your terminal conversation. Its screens are in
+Spanish for now.
 
-The page is in Spanish. If your language is another one, it tells you so in one line.
+At the top of Inicio, **Compañero · visible**, **· oculto** (hidden) or **· apagado** (off) tells
+you how it is doing. A click (or Enter with the focus there) hides it if it shows, shows it if it
+is hidden and, if it is off, opens it. The same from a terminal: `python3 escritorio/abrir.py
+mostrar`, `ocultar` or `estado` (on Windows, `python`).
+
+- **Cards.** Its engine's permission requests and its questions show up as cards next to it, in
+  the agent's color and with a meter showing how risky each request is. You answer with one click;
+  «Ver comando» (show command) shows the full command. Nothing opens on its own: the chat opens
+  when you open it.
+- **Tasks.** When you ask for a deliverable, the agent proposes it in a card and it is only handed
+  off with your click. While it works you see its progress; when it's done, the delivery opens,
+  copies or shows in its folder. If you ask for a change, the new version lands next to the old one.
+- **Mini chat and big window.** ⤢ opens the big window: your agents on the left, the chat in the
+  middle and, on the right, what is waiting for you, what is in progress and your deliveries. Your
+  drafts carry over between them.
+- **Whiteboard.** To explain an idea (steps, a list, a comparison), the agent draws it on a
+  whiteboard you can move around.
+- **Voice, on the Mac.** Hold ⌥ ⌘ (or keep clicking the character), speak and let go: it gets sent,
+  with 1.5 s to cancel with Esc. What you say is transcribed on your Mac. ⌥ ⌘ needs the
+  Accessibility permission; without it, hold a click on the character. To dictate without sending,
+  use the microphone in the box.
+- **It doesn't look at your screen.** For now it doesn't look at or point at what is in front of
+  you, so it doesn't ask for Screen Recording.
+
+| | Mac | Windows |
+|---|---|---|
+| Call it | ⌥ Space | Ctrl+Alt+Space |
+| Cards, tasks, deliveries, big window and whiteboard | ✅ | ✅ |
+| Talk to it | ✅ with ⌥ ⌘ | ❌ not yet |
+| Quick Look, «Send to…» and dragging a delivery | ✅ | ❌ not yet |
+| What it needs | macOS 14 or newer and Apple's command line tools (`xcode-select --install`); the first time it is built and takes a couple of minutes | Microsoft's WebView2 (Windows 11 has it; on Windows 10 it arrives with Edge) |
+
+There is no Companion on Linux yet. Workspace no longer has a browser version: you use it here, in
+the hub, and in your Companion.
 
 ## Visible skill review
 

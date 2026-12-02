@@ -9,7 +9,7 @@
 import AppKit
 
 enum DemoActuar {
-    static let tipos: Set<String> = ["tarjeta", "envivo", "aviso", "automatizar"]
+    static let tipos: Set<String> = ["tarjeta", "envivo", "aviso", "automatizar", "fantasma"]
 }
 
 extension Monito {
@@ -54,6 +54,8 @@ extension Monito {
         case "aviso":
             jsManos("WSMActuar.disponible(\(Permisos.json(["prendido": true, "etapa": "ensayo", "modos": ["luna": "segundo_plano"]])))")
             jsManos("WSMActuar.aviso(\(Permisos.json(["id": "demo", "ensayo": true, "texto": "Ensayo · lo habría hecho en segundo plano: Escribir en el campo «Asunto», sin Enter", "deshacer": true, "ensename": true])))")
+        case "fantasma":
+            demoModos()                                   // A2 · los dos modos, sobre una ventana de prueba propia (DemoModos.swift)
         case "automatizar":
             actuar.pedirAutomatizacion("com.apple.mail", app: "Mail")
         default:

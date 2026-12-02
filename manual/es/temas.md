@@ -23,9 +23,8 @@ python3 settings.py set ui.background_custom "#1a1b26"
 ```
 
 Ajustes › Apariencia tiene también **Brillo** (más vivo o más apagado) y **Luz roja (modo
-noche)**. En Ajustes › General están **Abrir al abrir la terminal** (que el hub aparezca al
-abrir la terminal) y **Abrir Workspace en el navegador al iniciar** (que la página se abra junto
-con el hub, si no hay otro hub abierto).
+noche)**. En Ajustes › General está **Abrir al abrir la terminal** (que el hub aparezca al
+abrir la terminal).
 
 ## Qué cambia y qué no
 

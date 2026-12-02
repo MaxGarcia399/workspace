@@ -20,6 +20,14 @@
 //             {"op":"nombres","mapa":{"luna":"Luna"}}   {"op":"cargar_lecturas","agentes":{"luna":[{…}]}}   {"op":"lecturas"}
 //             {"op":"contexto","seleccion":"…","bajo_el_raton":"…"}   (¿contexto_escritorio leyó contenido o solo el título?)
 //             responder acepta "recordar": true (la casilla «No me preguntes…»)
+//   A2 (tocar) · {"op":"turno",…,"mensaje":"lo que escribió el socio"}   {"op":"mano_tocar","valor":true}   (la mano de A2)
+//             {"op":"puede_tocar","agente":"…","valor":true}   («Puede tocar y desplazar»; en la app: un clic de una persona)
+//             {"op":"recordar_toque","tipo":"controles_de_ver|desplazar","agente":"…","lugar":"sitio:youtube.com"}
+//             {"op":"toque","autorizacion":"…","tipo":"presionar","destino":{…},"comprobado":true,"cambio":"nombre",…}   (lo que
+//               reporta la mano: su renglón de la bitácora)   {"op":"presentar",…}   (los dos modos: solo presentación)
+//             {"op":"evento","pid":0,"estado":1}   (¿un clic o una tecla de una persona?)   {"op":"frenos","puntero":[x,y],…}
+//             {"op":"puerta_local","herramienta":"senalar_y_tocar","cabeceras":{…},"token":"…","puerto":N,"turno":"…","pedido":"…"}
+//               (¿otro programa de la Mac puede pedirle una acción al Compañero sin su llave?: el HTTP y el candado de verdad)
 //   portero --reglas <escritorio/reglas/portero.json>   (sin ellas, solo el núcleo rojo: nada es amarillo)
 // Cada respuesta trae "registro": las líneas nuevas de la bitácora.
 import Foundation
@@ -61,8 +69,71 @@ struct PorteroCLI {
                 fijo = (o["t"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) }
                 salida(["ok": true])
             case "turno":
-                p.abrirTurno((o["id"] as? String) ?? "", agente: (o["agente"] as? String) ?? "")
+                p.abrirTurno((o["id"] as? String) ?? "", agente: (o["agente"] as? String) ?? "", mensaje: o["mensaje"] as? String)
                 salida(["ok": true])
+            case "mano_tocar":
+                p.manoDeTocar = (o["valor"] as? Bool) ?? false
+                salida(["ok": true, "mano_tocar": p.manoDeTocar])
+            case "puede_tocar":
+                p.cambiarTocar((o["agente"] as? String) ?? "", (o["valor"] as? Bool) ?? false)
+                salida(["ok": true, "puede_tocar": p.puedeTocar.sorted()])
+            case "recordar_toque":
+                p.recordados.darToque((o["tipo"] as? String) ?? "", agente: (o["agente"] as? String) ?? "", lugar: (o["lugar"] as? String) ?? "", ahora: fijo ?? Date())
+                salida(["ok": true, "toques": p.recordados.toques.map { $0.json() }])
+            case "toque":
+                func punto(_ k: String) -> CGPoint {
+                    let v = (o[k] as? [NSNumber]) ?? []
+                    return v.count == 2 ? CGPoint(x: v[0].doubleValue, y: v[1].doubleValue) : .zero
+                }
+                let dd = PorteroJSON.destino((o["destino"] as? [String: Any]) ?? [:])
+                let pres = Presentar.decidir(elegido: p.modo(de: p.agente), porFicha: (o["por_ficha"] as? Bool) ?? false, color: .amarillo,
+                                             tipo: TipoAccion(rawValue: (o["tipo"] as? String) ?? ""), trasSinCambio: p.veraLaSiguiente(p.agente),
+                                             ventanaVisible: (o["ventana_visible"] as? Bool) ?? true, enLlamada: (o["en_llamada"] as? Bool) ?? false)
+                p.anotarToque(RegistroToque(autorizacion: (o["autorizacion"] as? String) ?? "", tipo: (o["tipo"] as? String) ?? "", objetivo: dd,
+                                            presentacion: pres, puerta: (o["puerta"] as? String) ?? "", codigo: (o["codigo"] as? NSNumber)?.intValue ?? 0,
+                                            comprobado: (o["comprobado"] as? Bool) ?? false, cambio: o["cambio"] as? String,
+                                            valorAntes: o["valor_antes"] as? String, valorDespues: o["valor_despues"] as? String,
+                                            etiquetaDespues: o["etiqueta_despues"] as? String, punteroAntes: punto("puntero_antes"),
+                                            punteroDespues: punto("puntero_despues"), frenteAntes: (o["frente_antes"] as? String) ?? "",
+                                            frenteDespues: (o["frente_despues"] as? String) ?? "", focoRestaurado: (o["foco_restaurado"] as? Bool) ?? false,
+                                            venia: o["venia"] as? Bool))
+                salida(["ok": true, "presentacion": pres.json(), "vera_la_siguiente": p.veraLaSiguiente(p.agente)])
+            case "presentar":
+                let pres = Presentar.decidir(elegido: Modo(rawValue: (o["elegido"] as? String) ?? "") ?? .segundoPlano, porFicha: (o["por_ficha"] as? Bool) ?? false,
+                                             color: ColorAccion(rawValue: (o["color"] as? String) ?? "") ?? .amarillo,
+                                             tipo: TipoAccion(rawValue: (o["tipo"] as? String) ?? ""), trasSinCambio: (o["tras_sin_cambio"] as? Bool) ?? false,
+                                             ventanaVisible: (o["ventana_visible"] as? Bool) ?? true, enLlamada: (o["en_llamada"] as? Bool) ?? false)
+                salida(pres.json())
+            case "evento":
+                salida(["persona": EventoReal.esDeUnaPersona(pid: (o["pid"] as? NSNumber)?.int64Value ?? -1, estado: (o["estado"] as? NSNumber)?.int64Value ?? -1)])
+            case "frenos":
+                func nums(_ k: String) -> [Double] { ((o[k] as? [NSNumber]) ?? []).map { $0.doubleValue } }
+                let pt = nums("puntero"), ob = nums("objetivo"), fa = nums("fantasma")
+                salida(["pausa": Frenos.punteroEncima(puntero: pt.count == 2 ? CGPoint(x: pt[0], y: pt[1]) : .zero,
+                                                      objetivo: ob.count == 4 ? CGRect(x: ob[0], y: ob[1], width: ob[2], height: ob[3]) : nil,
+                                                      fantasma: fa.count == 2 ? CGPoint(x: fa[0], y: fa[1]) : nil)])
+            case "puerta_local":
+                // T58 · el MISMO código que usa el puerto local de la app (Logica.swift): Host, sin Origin, la llave y el turno
+                var cab: [String: String] = [:]
+                for (k, v) in (o["cabeceras"] as? [String: String]) ?? [:] { cab[k.lowercased()] = v }
+                let h = (o["herramienta"] as? String) ?? ""
+                let ped = PedidoHTTP(metodo: "POST", ruta: "/v1/" + h, cabeceras: cab, cuerpo: Data())
+                let http = HTTP.revisar(ped, token: (o["token"] as? String) ?? "", puerto: (o["puerto"] as? NSNumber)?.intValue ?? 0)
+                let ahora = fijo ?? Date()
+                let abierto = (o["turno"] as? String).map { TurnoAbierto(id: $0, desde: ahora, agente: p.agente) }
+                let candado = Candado.revisar(h, turno: abierto, pedido: cab["x-workspace-turno"], ahora: ahora)
+                salida(["pasa": http == nil && candado == nil, "http": http ?? 200, "candado": candado ?? "", "con_turno": Candado.conTurno.contains(h)])
+            case "herramienta":         // una de las cuatro manos de tocar → su(s) pedido(s) de actuar (la MISMA traducción que la app)
+                let n = (o["nombre"] as? String) ?? "", a = (o["args"] as? [String: Any]) ?? [:]
+                if n == "senalar_y_tocar" {
+                    let (ps, e) = PedidoToque.pasos(a)
+                    salida(ps.map { ["pedidos": $0] } ?? ["error": e ?? "pedido inválido"])
+                } else {
+                    let (p, e) = PedidoToque.deHerramienta(n, a)
+                    salida(p.map { ["pedidos": [$0]] } ?? ["error": e ?? "pedido inválido"])
+                }
+            case "ritmo":
+                salida(["espera_ms": Int((p.esperaDeRitmo() * 1000).rounded())])
             case "fin_turno":
                 p.cerrarTurno()
                 salida(["ok": true])
@@ -122,7 +193,7 @@ struct PorteroCLI {
                 salida(["puede": por == nil, "motivo": por ?? ""])
             case "cuentas":
                 salida(["ejecutadas": p.ejecutadas.count, "por_confianza": p.ejecutadas.filter { $0.porConfianza }.count,
-                        "sin_preguntar": p.ejecutadasCero,
+                        "sin_preguntar": p.ejecutadasCero, "puede_tocar": p.puedeTocar.sorted(), "mano_tocar": p.manoDeTocar,
                         "tarjetas_abiertas": p.tarjetasAbiertas.count, "confianzas": p.confianzas.lista.map { $0.json() }])
             case "recordar":
                 guard let t = (o["tipo"] as? String).flatMap(TipoRecordado.init(rawValue:)) else {

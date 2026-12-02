@@ -1,0 +1,35 @@
+/* ===== el globo del recorrido guiado (29-nov · diseño decidido, sección 7; parte de la burbuja: 25_recorrido.js) =====
+   Le sale al nido, del color del agente, con la forma del globo de la pantalla real que se aprobó (esquina chica del
+   lado del nido). Solo se anima transform y opacity: entra con su resorte, la barra de tiempo crece con scaleX y se va
+   apagándose. */
+.wsr-globo{position:relative;width:min(320px,calc(100vw - 28px));box-sizing:border-box;padding:12px 14px 10px;border-radius:18px 18px 6px 18px;
+  background:#1b1c24;color:#ecebf3;border:1px solid color-mix(in srgb,var(--c) 55%,transparent);box-shadow:0 16px 36px rgba(0,0,0,.6);
+  font:14px/1.42 var(--sans);transform-origin:100% 100%;animation:wsr-entra var(--wsm-entra,240ms) var(--wsm-resorte,ease-out) both}
+.wsm.izq .wsr-globo{border-radius:18px 18px 18px 6px;transform-origin:0 100%}
+.wsm.arriba .wsr-globo{border-radius:18px 6px 18px 18px;transform-origin:100% 0}
+.wsm.arriba.izq .wsr-globo{border-radius:6px 18px 18px 18px;transform-origin:0 0}
+.wsr-globo.sale{animation:wsr-sale var(--wsm-sale,160ms) var(--wsm-cae,ease-in) forwards;pointer-events:none}
+@keyframes wsr-entra{from{opacity:0;transform:translateY(8px) scale(.96)}}
+@keyframes wsr-sale{from{opacity:1;transform:none}to{opacity:0;transform:translateY(6px) scale(.98)}}
+.wsr-gh{display:flex;align-items:center;gap:0;min-width:0;margin-bottom:4px;font-size:12px;color:var(--tx3);white-space:nowrap}
+.wsr-gh b{flex:none;color:var(--c);font-weight:700}
+.wsr-gh .t{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.wsr-gh .n{flex:none;margin-left:auto;padding-left:10px}
+/* la ✕: lo cierra de un golpe */
+.wsr-gh .x{flex:none;width:22px;height:22px;margin:-3px -6px -3px 6px;padding:0;border:0;border-radius:50%;display:grid;place-items:center;
+  background:transparent;color:var(--tx3);font:inherit;font-size:16px;line-height:1;cursor:pointer}
+.wsr-gh .x:hover{background:#2c2e39;color:#ecebf3}
+.wsr-gt{min-height:40px;font-size:14px;line-height:1.42;overflow:hidden;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;
+  overflow-wrap:anywhere}
+.wsr-gt i{display:inline-grid;place-items:center;width:19px;height:19px;margin:0 1px;border-radius:50%;background:var(--c);color:var(--acx);
+  font-style:normal;font-weight:800;font-size:11px;line-height:1;vertical-align:1px}
+.wsr-tiempo{height:3px;margin:10px 0 8px;border-radius:2px;background:rgba(255,255,255,.08);overflow:hidden}
+.wsr-tiempo i{display:block;width:100%;height:100%;background:var(--c);transform-origin:0 50%;transform:scaleX(0)}
+.wsr-globo.en-pausa .wsr-tiempo i{opacity:.45}
+.wsr-gb{display:flex;align-items:center;gap:6px}
+.wsr-gb button{border:0;border-radius:9px;padding:5px 11px;font:inherit;font-size:12.5px;cursor:pointer;background:#2c2e39;color:#ecebf3}
+.wsr-gb button:disabled{opacity:.4;cursor:default}
+.wsr-gb .pausa{width:30px;padding:5px 0;display:grid;place-items:center}
+.wsr-gb .pausa svg{display:block;fill:currentColor}
+.wsr-gb .sg{margin-left:auto;background:var(--c);color:var(--acx);font-weight:800}
+@media (prefers-reduced-motion:reduce){.wsr-globo,.wsr-globo.sale{animation-duration:0s!important}}

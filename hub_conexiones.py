@@ -316,7 +316,7 @@ def lista(L, s, M, sec):
             y += 1
         y += 1
     if m_sel.get("sin_pagina") and y < M["y1"] - 2:
-        for ln in (D.envolver([("La página: ", C["tx3"], True), (m_sel["sin_pagina"], C["tx3"], False)], w) or [])[:2]:
+        for ln in (D.envolver([("Conversación directa: ", C["tx3"], True), (m_sel["sin_pagina"], C["tx3"], False)], w) or [])[:2]:
             D._linea(T, x, y, ln, x + w)
             y += 1
         y += 1
@@ -562,7 +562,7 @@ def lista_lab(L, s, M, sec):
     j_sel = ids.index(p_sel) if p_sel in ids else 0
     j0 = max(0, min(j_sel - cab // 2, ncol - cab))
     if y - 1 >= M["y0"] - 1 + 1:                      # la leyenda, arriba de la cabecera
-        xx = T.put(x, y - 1, "En cada celda, la terminal y la página:", C["tx3"]) + 2
+        xx = T.put(x, y - 1, "En cada celda, la terminal y la conversación directa:", C["tx3"]) + 2
         for e in ("ok", "falla", "no_se_usa", "confianza", "sin_verificar"):
             g, col, pal = glifo(e)
             if xx + W(pal) + 4 > x + w:
@@ -666,8 +666,8 @@ def banda(L, s, x, y, w, alto, sec, f, pieza):
         elif est_c == "no_se_usa":
             det = celda.get("por_que") or ""
         else:
-            det = "Todavía sin una verificación real por %s." % ("la terminal" if c == "terminal" else "la página")
-        xx = T.put(ix, yy, ("Terminal" if c == "terminal" else "Página").ljust(9), C["tx3"], False, B.P2)
+            det = "Todavía sin una verificación real por %s." % ("la terminal" if c == "terminal" else "la conversación directa")
+        xx = T.put(ix, yy, ("Terminal" if c == "terminal" else "Directa").ljust(9), C["tx3"], False, B.P2)
         xx = T.put(xx, yy, g2 + " ", col2, True, B.P2)
         lineas_ = D.envolver([(det or pal2, C["tx2"], False)], ancho_txt) or [[]]
         for ln in lineas_[:(3 if ev else 1)]:

@@ -58,7 +58,7 @@ Workspace passes and writes:
 - **On every launch, writing nothing in Copilot:** Workspace's memory tool
   (`--additional-mcp-config=@~/.claude/workspace/copilot-mcp.json`) and permission to use **only**
   its tools (`--allow-tool=workspace-memoria(guardar_nota)`, `…(guardar_resumen)`,
-  `…(ver_memoria)` and `…(reportar_avance)`, the progress of a skill you started from the page):
+  `…(ver_memoria)` and `…(reportar_avance)`, the progress of a skill you started from the hub):
   your agent saves its notes without Copilot asking, without going through the
   terminal, and only in its own tab's memory; the terminal and everything else still ask. And `--excluded-tools=session_store_sql`
   (turns off Copilot's search over past conversations: it's one store for your whole account and
@@ -286,11 +286,11 @@ If one of your agents comes from an earlier version that let it run any command 
 you, updating switches it to this on its own (its previous settings are backed up).
 
 **Workspace's own commands don't ask you for permission.** Saving the tab's memory and reporting
-the progress of a skill you started from the page belong to Workspace, and only those are
+the progress of a skill you started from the hub belong to Workspace, and only those are
 pre-approved:
 - **Claude Code:** in each session's `--settings`: `workspace memoria …` and `workspace pasos …`
   (on Windows, `workspace.cmd …`). The agent has to use the full command, alone and on one line:
-  that's what the page asks when it starts the skill.
+  that's what Workspace asks when it starts the skill.
 - **GitHub Copilot, Cursor, Kiro and Antigravity:** with Workspace's tool (`guardar_nota`,
   `guardar_resumen`, `ver_memoria` and `reportar_avance`), approved by its name and without going
   through the terminal, on Windows too. In these four, Workspace approves no terminal command:
@@ -298,7 +298,7 @@ pre-approved:
   (because its brain names the command), that command does ask you.
 - **Codex, OpenCode and OpenClaw** run them without asking, with what Workspace sets up.
 
-If your agent still asks you for permission to report its progress, the page tells you so ("Your
+If your agent still asks you for permission to report its progress, the hub tells you so ("Your
 agent asks for permission to report its progress (a Workspace command)"), with **Allow** and **No**.
 
 ## Skill review (optional)

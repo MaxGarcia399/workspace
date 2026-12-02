@@ -69,11 +69,13 @@ enum ColorAccion: String, Comparable, CaseIterable {
 
 enum TipoAccion: String, CaseIterable {
     case abrir, escribir, llenar, presionar, elegir, mover, renombrar, borrar, enviar, compartir, subir
+    /// A2 · la mano de tocar: desplazar una página o una lista, y mover un deslizador.
+    case desplazar, ajustar
 
     /// El color de partida; el destino puede subirlo (nunca bajarlo).
     var base: ColorAccion {
         switch self {
-        case .abrir, .escribir, .llenar, .presionar, .elegir, .mover, .renombrar: return .amarillo
+        case .abrir, .escribir, .llenar, .presionar, .elegir, .mover, .renombrar, .desplazar, .ajustar: return .amarillo
         case .borrar, .enviar, .compartir, .subir: return .naranja
         }
     }
@@ -83,6 +85,10 @@ enum TipoAccion: String, CaseIterable {
 
     /// Lo que escribe un valor en un campo.
     var escribe: Bool { self == .escribir || self == .llenar }
+
+    /// A2 · lo que hace la mano de tocar (Tocar.swift), por las puertas de accesibilidad: apretar, elegir, escribir sin
+    /// Enter (un campo), desplazar y ajustar. Llenar (lotes) y lo que sale de tu compu no son de esa mano.
+    var deToque: Bool { self == .presionar || self == .elegir || self == .escribir || self == .desplazar || self == .ajustar }
 }
 
 // MARK: lo que dice el sistema del destino (la app lo lee; el modelo nunca lo escribe)
@@ -129,9 +135,34 @@ struct Destino: Equatable {
     var enFinder: Bool = false
     /// La carpeta de inicio del socio (para las rutas protegidas).
     var casa: String = NSHomeDirectory()
+    /// A2 · las puertas del elemento según el sistema: sus acciones de accesibilidad («AXPress», «AXPick», «AXIncrement»,
+    /// «AXDecrement», «AXScrollToVisible»…) más «AXValue» / «AXFocused» si esos atributos se pueden cambiar y «AXScrollBar»
+    /// si tiene una barra de desplazamiento. nil: no se pudo leer (para tocar: sin puerta, falla cerrado).
+    var acciones: [String]? = nil
+    var habilitado: Bool? = nil
+    /// El marco de su ventana (para saber si el elemento se ve).
+    var marcoVentana: CGRect? = nil
+    /// La dirección de la página MÁS CERCANA que lo contiene (un marco incrustado), si no es la de la ventana.
+    var urlMarco: String? = nil
+    /// En un navegador: el elemento está FUERA de la página (la barra, las extensiones, sus avisos).
+    var fueraDePagina: Bool = false
+    /// Algo que identifica a ESTE elemento mientras viva (para «ya no es el mismo»).
+    var ident: String? = nil
 
-    /// El sitio (host) de la ventana, en minúsculas y sin «www.».
-    var sitio: String? { Destino.host(url) }
+    /// El sitio (host) del elemento: el de la página más cercana que lo contiene (un marco incrustado manda), en
+    /// minúsculas y sin «www.».
+    var sitio: String? { Destino.host(urlMarco) ?? Destino.host(url) }
+    /// El sitio de la ventana (el que se lee en la barra).
+    var sitioVentana: String? { Destino.host(url) }
+
+    /// A2 · una dirección de tu propia compu (la página de Workspace, un servidor local): ahí no se toca.
+    static func local(_ u: String?) -> Bool {
+        guard let u = u, let c = URLComponents(string: u), var h = c.host?.lowercased(), !h.isEmpty else { return false }
+        if h.hasPrefix("["), h.hasSuffix("]") { h = String(h.dropFirst().dropLast()) }
+        if h == "localhost" || h.hasSuffix(".localhost") || h.hasSuffix(".local") || h == "0.0.0.0" || h == "::1" || h == "::" { return true }
+        if h.hasPrefix("127."), h.allSatisfy({ $0.isNumber || $0 == "." }) { return true }
+        return false
+    }
 
     /// Un navegador cuya dirección no se pudo leer: podría ser cualquier sitio (falla cerrado).
     var sitioDesconocido: Bool { navegador && sitio == nil }
@@ -393,8 +424,17 @@ struct PedidoAccion: Equatable {
     /// Carril 6 · el pedido lo armó la APP con `redactar_correo` (lleva su sello): un borrador de correo. El agente no lo
     /// puede poner (lo que llega del puerto local pierde las llaves que empiezan con «_», y el sello no sale del proceso).
     var borrador: Bool = false
+    /// A2 · desplazar: hacia (arriba · abajo · inicio · final) o hasta un texto; ajustar: hacia (arriba · abajo) y pasos.
+    var hacia: String? = nil
+    var hasta: String? = nil
+    var pasos: Int? = nil
+    /// A2 · escribir: agregar al final en vez de reemplazar.
+    var agregar: Bool = false
+    /// A2 · el agente SUGIERE verlo en vivo: la ficha ofrece «Hazlo y lo veo». Nunca lo decide.
+    var sugiereVivo: Bool = false
 
     var tipoConocido: TipoAccion? { TipoAccion(rawValue: tipo) }
+    static let direcciones: Set<String> = ["arriba", "abajo", "inicio", "final"]
 
     static let maxCampos = 10
     /// Fable v2 §1.5: lo que no se ve no se aprueba. Lo más que se pide es lo que la tarjeta enseña ENTERO: un texto de
@@ -448,10 +488,16 @@ struct PedidoAccion: Equatable {
         p.borrador = esBorrador
         p.app = cad("app", 200)
         p.modo = cad("modo", 30)
+        if p.modo == "en_vivo" { p.modo = Modo.aLaVista.rawValue }
+        p.hacia = cad("hacia", 20).map { $0.lowercased() }.flatMap { direcciones.contains($0) ? $0 : nil }
+        p.hasta = cad("hasta", 120)
+        p.pasos = num(a["pasos"]).map { min(max($0, 1), 10) }
         // solo un sí de verdad (un booleano de JSON, no «sí» ni 1)
         func si(_ v: Any?) -> Bool { (v as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } ?? false }
         p.seleccionado = si(a["seleccionado"])
         p.enFinder = si(a["en_finder"])
+        p.agregar = si(a["agregar"])
+        p.sugiereVivo = si(a["sugiere_en_vivo"])
         if let cs = a["campos"] as? [[String: Any]] {
             guard cs.count <= maxCampos else { return (nil, "Un lote llena hasta \(maxCampos) campos.") }
             for c in cs {
@@ -498,7 +544,7 @@ struct Vetado: Equatable {
             let pedida = d.abrirApp?.lowercased()
             return b == v || pedida == v
         case "sitio":
-            for h in [d.sitio, Destino.host(d.abrirURL)].compactMap({ $0 }) where h == v || h.hasSuffix("." + v) { return true }
+            for h in [d.sitio, d.sitioVentana, Destino.host(d.abrirURL)].compactMap({ $0 }) where h == v || h.hasSuffix("." + v) { return true }
             // un navegador sin dirección legible (Fable v2 §1.2): los de fábrica, por su nombre en la ventana
             if d.sitioDesconocido, fijo, nombre.count >= 4 {
                 let t = Busqueda.normal(d.ventana ?? ""), n = Busqueda.normal(nombre)
@@ -632,6 +678,9 @@ struct Clasificacion: Equatable {
     var puedeSenalar: Bool = true
     /// El vetado que lo hizo rojo, si fue uno.
     var vetado: Vetado? = nil
+    /// A2 · naranja de lo que APRIETAS TÚ (enviar, publicar, compartir, subir, borrar, aceptar, confirmar): el Compañero
+    /// solo señala. Lo demás naranja de tocar sale como ficha coral.
+    var loAprietasTu: Bool = false
 }
 
 // MARK: las reglas como DATOS (Fable v2 §5.6): una sola copia para la app de Mac y la de Windows
@@ -665,6 +714,12 @@ struct Reglas {
     /// Ronda 2 (H-1) · tus carpetas normales, dentro de tu carpeta de inicio (solo del archivo; nunca escondidas, Library ni
     /// rutas con «/»): abrir un documento de ahí puede recordarse.
     var carpetasNormales: [String] = []
+    /// A2 · las apps de los motores (sus avisos de permiso «Allow» / «Permitir» y la app entera): nunca se tocan ni se
+    /// señalan. Núcleo ∪ archivo; con «*» al final, un prefijo.
+    var motores: [String] = Nucleo.motores
+    /// A2 · grupos de palabras que quieren decir lo mismo (play · reproducir · ponle), para «¿venía en tu mensaje?». Solo
+    /// del archivo: sin ellos se compara por las palabras tal cual (falla hacia preguntar más).
+    var sinonimos: [[String]] = []
 
     /// Lo rojo fijo, en código (no se quita).
     enum Nucleo {
@@ -699,6 +754,11 @@ struct Reglas {
                                             "com.apple.shortcuts", "com.apple.Terminal", "com.apple.dt.Xcode",
                                             "com.microsoft.VSCode", "com.googlecode.iterm2", "dev.warp.Warp-Stable",
                                             "com.mitchellh.ghostty", "com.apple.installer", "com.apple.archiveutility"]
+        /// A2 · las apps de los motores de IA (el Compañero no aprueba los permisos de su propio motor).
+        static let motores = ["com.anthropic.claudefordesktop", "com.anthropic.claude*", "com.openai.chat", "com.openai.codex*",
+                              "com.todesktop.230313mzl4w4u92", "dev.kiro.*", "com.exafunction.windsurf", "com.google.antigravity*",
+                              "com.microsoft.VSCode", "com.microsoft.VSCodeInsiders", "dev.zed.Zed", "ai.opencode.*",
+                              "com.block.goose", "ai.hermes.*"]
         /// Lo más que un archivo puede dejar abrir como dirección.
         static let esquemasMaximos: Set<String> = ["http", "https", "mailto", "file"]
         /// Ronda 2 · acortadores: la ficha enseñaría «bit.ly/abc» y no a dónde va.
@@ -758,6 +818,8 @@ struct Reglas {
             h.contains(".") && !h.contains("xn--") && h.allSatisfy { ($0 >= "a" && $0 <= "z") || ($0 >= "0" && $0 <= "9") || $0 == "." || $0 == "-" }
         })
         r.carpetasNormales = lista(o["carpetas_normales"]).filter { Nucleo.carpetasNormalesMaximas.contains($0) }
+        r.motores = Nucleo.motores + lista(apps["motores"]).filter { !Nucleo.motores.contains($0) }
+        r.sinonimos = ((o["sinonimos"] as? [Any]) ?? []).map { lista($0).map(Busqueda.normal).filter { !$0.isEmpty } }.filter { $0.count > 1 }
         return r
     }
 
@@ -783,6 +845,37 @@ enum Clasificador {
     static var aceptar: [String] { palabras("aceptar") }
     static var consentir: [String] { palabras("consentir") }
     static var guardarWeb: [String] { palabras("guardarWeb") }
+    /// A2 (C5-a) · en un sitio, los únicos botones de un toque: los «controles de ver» (reproducir, pausar, silenciar,
+    /// subtítulos, pantalla completa, siguiente, anterior, ver más), por su nombre ENTERO (sin el atajo entre paréntesis).
+    /// Solo del archivo: sin él, todo botón de un sitio sigue naranja.
+    static var controlesDeVer: Set<String> { Set(palabras("controlesDeVer")) }
+    /// A2 · palabras de tu mensaje que piden desplazar.
+    static var pideDesplazar: [String] { palabras("desplazar") }
+
+    /// El nombre de un control sin su atajo: «Reproducir (k)» → «reproducir».
+    static func sinAtajo(_ s: String?) -> String {
+        var t = s ?? ""
+        while let a = t.range(of: "("), let b = t.range(of: ")", range: a.upperBound..<t.endIndex) { t.removeSubrange(a.lowerBound..<b.upperBound) }
+        return Busqueda.normal(t)
+    }
+
+    static func controlDeVer(_ d: Destino) -> Bool {
+        let n = sinAtajo(d.etiqueta)
+        return !n.isEmpty && controlesDeVer.contains(n)
+    }
+
+    /// A2 · ¿es la app de un motor de IA? (sus avisos de permiso los contesta el socio, nunca el Compañero)
+    static func deMotor(_ d: Destino) -> Bool {
+        let b = d.bundle.lowercased()
+        guard !b.isEmpty else { return false }
+        return Reglas.actual.motores.contains { m in
+            let v = m.lowercased()
+            return v.hasSuffix("*") ? b.hasPrefix(String(v.dropLast())) : b == v
+        }
+    }
+
+    /// A2 · ¿es una página de tu propia compu? (la de Workspace, con sus botones de permiso, o un servidor local)
+    static func paginaLocal(_ d: Destino) -> Bool { Destino.local(d.url) || Destino.local(d.urlMarco) }
     /// Fable v2 §1.3: en una app, amarillo SOLO estos botones (el nombre ENTERO, no «contiene»: «Cancelar suscripción»
     /// no es «Cancelar»), y las pestañas. Lo demás es naranja aunque suene inofensivo (Archivar, Imprimir, Continuar…):
     /// si alguien aprueba sin leer todo lo amarillo, no debe pasar nada grave. En la web, ni estos: el nombre lo
@@ -790,6 +883,9 @@ enum Clasificador {
     static var inocuos: Set<String> { Set(palabras("inocuos")) }
     /// Roles que solo cambian lo que se ve (con un nombre que no dice mandar, borrar, pagar…).
     static var rolesInocuos: Set<String> { Reglas.actual.rolesInocuos }
+    /// A2 (MF-1) · lo que de verdad se ELIGE (y se regresa eligiendo otra vez): casillas, opciones y pestañas
+    /// (AXRadioButton), menús desplegables. Con «elegir», cualquier otro rol se juzga como «presionar».
+    static let rolesDeElegir: Set<String> = ["AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXComboBox", "AXTab"]
     /// Fable v2 §1.3: abrir un archivo es amarillo SOLO con estos tipos (documentos, imágenes, texto) y si la app que lo
     /// abriría no corre código (un navegador, un lanzador) ni está vetada.
     static var documentos: Set<String> { Reglas.actual.documentos }
@@ -915,11 +1011,18 @@ enum Clasificador {
         if !porDestino {
             if d.propia { return Clasificacion(color: .rojo, porque: ["es la tarjeta del propio monito"], puedeSenalar: false) }
             if avisoDelSistema(d) { return Clasificacion(color: .rojo, porque: ["es un aviso de permisos del sistema"], puedeSenalar: false) }
+            // A2 · vetados fijos nuevos: la app de un motor (sus avisos «Allow») y lo local (la página de Workspace)
+            if deMotor(d) { return Clasificacion(color: .rojo, porque: ["es la app de un motor de IA: sus avisos de permiso los contestas tú"], puedeSenalar: false) }
+            if paginaLocal(d) { return Clasificacion(color: .rojo, porque: ["es una página de tu propia compu (la de Workspace o un servidor local)"], puedeSenalar: false) }
         }
         if let v = vetados.revisar(d) {
             return Clasificacion(color: .rojo, porque: ["\(v.nombre) está en tus vetados"], puedeSenalar: v.que == .noTocar, vetado: v)
         }
         if !porDestino, d.privada { return Clasificacion(color: .rojo, porque: ["es una ventana privada"], puedeSenalar: false) }
+        // A2 · en un navegador solo se actúa DENTRO de la página: la barra, las extensiones y sus avisos son tuyos
+        if !porDestino, d.fueraDePagina {
+            return Clasificacion(color: .rojo, porque: ["está fuera de la página (la barra del navegador y sus avisos son tuyos)"])
+        }
         let aqui = frente.sitio                             // de dónde se pide (para «el mismo sitio»)
         let nombre = Busqueda.normal(d.etiqueta ?? "")
         // en la web el nombre de un botón lo escribió el sitio: solo el sitio es confiable. Sin dirección legible en un
@@ -939,14 +1042,23 @@ enum Clasificador {
             if campoSecreto(d) { return Clasificacion(color: .rojo, porque: ["toca una contraseña"], puedeSenalar: false) }
             if tiene(nombre, pagar) { return Clasificacion(color: .rojo, porque: ["es pagar o comprar"]) }
             if tiene(nombre, sistema) { return Clasificacion(color: .rojo, porque: ["instala, da un permiso o es de contraseñas"]) }
-            if tiene(nombre, consentir) { return Clasificacion(color: .naranja, porque: ["es aceptar términos"]) }
-            if tiene(nombre, mandar) { return Clasificacion(color: .naranja, porque: ["manda algo fuera de tu compu"]) }
-            if tiene(nombre, borrar) { return Clasificacion(color: .naranja, porque: ["borra algo"]) }
-            if tiene(nombre, confirmar) { return Clasificacion(color: .naranja, porque: ["acepta o confirma algo"]) }
-            if d.enDialogo, tiene(nombre, aceptar) { return Clasificacion(color: .naranja, porque: ["acepta un aviso"]) }
+            if tiene(nombre, consentir) { return Clasificacion(color: .naranja, porque: ["es aceptar términos"], loAprietasTu: true) }
+            if tiene(nombre, mandar) { return Clasificacion(color: .naranja, porque: ["manda algo fuera de tu compu"], loAprietasTu: true) }
+            if tiene(nombre, borrar) { return Clasificacion(color: .naranja, porque: ["borra algo"], loAprietasTu: true) }
+            if tiene(nombre, confirmar) { return Clasificacion(color: .naranja, porque: ["acepta o confirma algo"], loAprietasTu: true) }
+            if d.enDialogo, tiene(nombre, aceptar) { return Clasificacion(color: .naranja, porque: ["acepta un aviso"], loAprietasTu: true) }
+            // A2 · un enlace que no va a una página (javascript:, data:…) o cuya dirección engaña: ni con ficha
+            if d.rol == "AXLink", let e = d.enlace, !e.isEmpty {
+                let esq = (URLComponents(string: e)?.scheme ?? String(e.prefix { $0 != ":" })).lowercased()
+                if esq != "http" && esq != "https" { return Clasificacion(color: .rojo, porque: ["ese enlace no va a una página («\(Texto.limpio(esq, tope: 20) ?? "?"):»)"]) }
+                if let por = Destino.direccionDisfrazada(e) { return Clasificacion(color: .rojo, porque: [por]) }
+            }
             if desconocido { return Clasificacion(color: .naranja, porque: [porDesconocido]) }
-            if web, tiene(nombre, guardarWeb) { return Clasificacion(color: .naranja, porque: ["guarda en un sitio: sale de tu compu"]) }
-            if t == .elegir {
+            if web, tiene(nombre, guardarWeb) { return Clasificacion(color: .naranja, porque: ["guarda en un sitio: sale de tu compu"], loAprietasTu: true) }
+            // A2 (MF-1) · «elegir» solo es de un toque para lo que de verdad se elige (casillas, opciones, pestañas, menús
+            // desplegables), por su rol según el SISTEMA. Cualquier otro elemento (un botón de un sitio, un enlace, un botón
+            // de una app) se juzga como «presionar»: si no, un agente engañado escoge la puerta más floja.
+            if t == .elegir, rolesDeElegir.contains(d.rol ?? "") {
                 return Clasificacion(color: .amarillo, porque: ["elige una opción que se puede regresar"])
             }
             if web {
@@ -954,6 +1066,11 @@ enum Clasificador {
                 if d.rol == "AXLink", let e = d.enlace, let h = Destino.host(e), h == d.sitio, !Destino.conDatos(e) {
                     return Clasificacion(color: .amarillo, porque: ["un enlace a otra página del mismo sitio"])
                 }
+                if d.rol == "AXLink", let e = d.enlace, !e.isEmpty {
+                    return Clasificacion(color: .naranja, porque: ["el enlace va a otro sitio o lleva datos: es como abrir esa página"])
+                }
+                // A2 (C5-a) · la lista corta de «controles de ver»: un toque. Lo peor que pasa es pausar un video
+                if controlDeVer(d) { return Clasificacion(color: .amarillo, porque: ["es un control de ver (reproducir, pausar, silenciar…)"]) }
                 return Clasificacion(color: .naranja, porque: ["en un sitio, un botón puede mandar algo (su nombre lo escribió el sitio)"])
             }
             if nombre.isEmpty { return Clasificacion(color: .naranja, porque: ["el botón no dice qué hace"]) }
@@ -1008,7 +1125,7 @@ enum Clasificador {
         case .mover, .renombrar, .borrar:
             guard let r = d.ruta else { return Clasificacion(color: .rojo, porque: ["no encontré el archivo"], puedeSenalar: false) }
             if protegida(r, casa: d.casa) { return Clasificacion(color: .rojo, porque: ["es una carpeta del sistema o escondida"]) }
-            if t == .borrar { return Clasificacion(color: .naranja, porque: ["a la Papelera"]) }
+            if t == .borrar { return Clasificacion(color: .naranja, porque: ["a la Papelera"], loAprietasTu: true) }
             guard let a = d.rutaDestino else { return Clasificacion(color: .rojo, porque: ["falta a dónde"], puedeSenalar: false) }
             if protegida(a, casa: d.casa) && !saleDeTuMac(a, casa: d.casa) { return Clasificacion(color: .rojo, porque: ["el destino es una carpeta del sistema o escondida"]) }
             if saleDeTuMac(a, casa: d.casa) { return Clasificacion(color: .naranja, porque: ["el destino se sincroniza o sale de tu Mac"]) }
@@ -1019,7 +1136,16 @@ enum Clasificador {
             return Clasificacion(color: .amarillo, porque: ["se puede regresar"])
         case .enviar, .compartir, .subir:
             if tiene(nombre, pagar) { return Clasificacion(color: .rojo, porque: ["es pagar"]) }
-            return Clasificacion(color: .naranja, porque: ["sale de tu compu"])
+            return Clasificacion(color: .naranja, porque: ["sale de tu compu"], loAprietasTu: true)
+        case .desplazar:
+            // A2 · desplazar una página o una lista: no aprieta nada (puede cargar más contenido o marcar algo como leído)
+            if desconocido { return Clasificacion(color: .naranja, porque: [porDesconocido]) }
+            return Clasificacion(color: .amarillo, porque: ["desplaza la página o la lista; no aprieta nada"])
+        case .ajustar:
+            if campoSecreto(d) { return Clasificacion(color: .rojo, porque: ["toca una contraseña"], puedeSenalar: false) }
+            if tiene(nombre, pagar) { return Clasificacion(color: .rojo, porque: ["es de pagar"]) }
+            if desconocido { return Clasificacion(color: .naranja, porque: [porDesconocido]) }
+            return Clasificacion(color: .amarillo, porque: ["mueve un deslizador; se puede regresar"])
         }
     }
 
@@ -1145,6 +1271,8 @@ enum Clasificador {
         if d.propia { return "Eso es la tarjeta del propio monito: no la señalo." }
         if avisoDelSistema(d) { return "Es un aviso de permisos del sistema: ese lo decides tú, sin que te señale." }
         if campoSecreto(d) { return "Es un campo de contraseña: no lo señalo." }
+        if deMotor(d) { return "Es la app de un motor de IA (sus avisos de permiso los contestas tú): no la señalo." }
+        if paginaLocal(d) { return "Es una página de tu propia compu (la de Workspace): no la señalo." }
         if let v = vetados.noMirar(d) { return "\(v.nombre) está en tus vetados: ni lo miro ni lo señalo." }
         return nil
     }
@@ -1210,6 +1338,9 @@ enum MouseAgente: String {
 enum Salida: String {
     /// `cero` (ronda 2, H-2): lo recordado por el socio («no me preguntes para abrir apps»): se hace ya, con su aviso verde.
     case libre, tarjeta, confianza, senalar, negado, cero
+    /// A2 · «no tiene puerta»: lo que la mano no puede pedir por accesibilidad (arrastrar, un lienzo, una tecla). No se
+    /// intenta: el Compañero señala y lo dice. Nunca cambia solo a eventos de verdad.
+    case sinPuerta = "sin_puerta"
 }
 
 struct Veredicto: Equatable {
@@ -1225,7 +1356,10 @@ enum LoQueHago {
     static let todaviaNo = "en esta versión solo abro apps, archivos, carpetas y páginas"
 
     /// nil si esta versión lo hace de verdad; si no, por qué (en simple).
-    static func deVerdad(_ p: PedidoAccion, _ ds: [Destino]) -> String? {
+    /// `tocar`: la mano de tocar (A2, Tocar.swift) está prendida en esta app: también aprieta, elige, escribe en UN campo
+    /// (sin Enter), desplaza y ajusta. Apagada (de fábrica hasta la ronda de evidencia), todo eso sigue en «te enseño».
+    static func deVerdad(_ p: PedidoAccion, _ ds: [Destino], tocar: Bool = false) -> String? {
+        if tocar, let t = p.tipoConocido, t.deToque, ds.count == 1 { return nil }
         guard p.tipoConocido == .abrir, let d = ds.first else { return todaviaNo }
         if d.abrirApp != nil || d.ruta != nil { return nil }
         if let u = d.abrirURL, let e = URLComponents(string: u)?.scheme?.lowercased(), e == "http" || e == "https" { return nil }
@@ -1511,6 +1645,36 @@ struct Recordados: Equatable {
     /// junto5 · direcciones de correo a las que el socio ya aprobó un borrador (enteras, en minúsculas).
     private(set) var correos: [String] = []
     private(set) var oks: [String: Int] = [:]
+    /// A2 · lo recordado de TOCAR: por agente (un «sí» cuenta por agente) y por lugar (un sitio, por su nombre exacto, o
+    /// una app). Solo dos tipos: los controles de ver de un sitio y desplazar.
+    private(set) var toques: [RecordadoToque] = []
+    private(set) var oksToque: [String: Int] = [:]
+
+    func tieneToque(_ tipo: String, agente: String, lugar: String) -> Bool {
+        toques.contains { $0.tipo == tipo && $0.agente == agente && $0.lugar == lugar }
+    }
+
+    mutating func darToque(_ tipo: String, agente: String, lugar: String, ahora: Date) {
+        guard RecordadoToque.valido(tipo: tipo, agente: agente, lugar: lugar), !tieneToque(tipo, agente: agente, lugar: lugar) else { return }
+        toques.append(RecordadoToque(tipo: tipo, agente: agente, lugar: lugar, desde: ahora))
+        if toques.count > Recordados.topeSitios { toques.removeFirst(toques.count - Recordados.topeSitios) }
+    }
+
+    @discardableResult
+    mutating func quitarToque(_ tipo: String, agente: String, lugar: String) -> Bool {
+        let antes = toques.count
+        toques.removeAll { $0.tipo == tipo && $0.agente == agente && $0.lugar == lugar }
+        return toques.count != antes
+    }
+
+    @discardableResult
+    mutating func contarToque(_ tipo: String, agente: String, lugar: String) -> Int {
+        let k = agente + "|" + tipo + "|" + lugar
+        oksToque[k] = min((oksToque[k] ?? 0) + 1, 1_000_000)
+        return oksToque[k] ?? 0
+    }
+
+    func cuentaToque(_ tipo: String, agente: String, lugar: String) -> Int { oksToque[agente + "|" + tipo + "|" + lugar] ?? 0 }
 
     /// Al tercer OK del mismo tipo, el monito lo ofrece.
     static let ofrecerA = 3
@@ -1532,7 +1696,7 @@ struct Recordados: Equatable {
         return lista.count != antes
     }
 
-    mutating func quitarTodos() { lista = [] }
+    mutating func quitarTodos() { lista = []; toques = [] }
 
     /// Un OK más de ese tipo. → cuántos lleva.
     @discardableResult
@@ -1581,7 +1745,7 @@ struct Recordados: Equatable {
         ["version": 1,
          "nota": "Lo que Workspace Compañero hace sin preguntar (lo marcaste en una ficha). Se quita en su menú: «Lo que hace sin preguntar».",
          "recordados": lista.map { ["tipo": $0.tipo.rawValue, "desde": $0.desde.timeIntervalSince1970] as [String: Any] },
-         "sitios": sitios, "correos": correos, "oks": oks]
+         "sitios": sitios, "correos": correos, "oks": oks, "toques": toques.map { $0.json() }, "oks_toque": oksToque]
     }
 
     /// De un archivo: solo los tres tipos (otro tipo se ignora: nada más amplio entra por aquí), sitios de nombre común.
@@ -1598,6 +1762,13 @@ struct Recordados: Equatable {
         r.conocerCorreos(((o["correos"] as? [Any]) ?? []).compactMap { $0 as? String })
         for (k, v) in (o["oks"] as? [String: Any]) ?? [:] {
             if TipoRecordado(rawValue: k) != nil, let n = (v as? NSNumber)?.intValue, n > 0 { r.oks[k] = min(n, 1_000_000) }
+        }
+        for x in ((o["toques"] as? [[String: Any]]) ?? []).prefix(topeSitios) {
+            guard let t = x["tipo"] as? String, let a = x["agente"] as? String, let l = x["lugar"] as? String else { continue }
+            r.darToque(t, agente: a, lugar: l, ahora: Date(timeIntervalSince1970: (x["desde"] as? NSNumber)?.doubleValue ?? 0))
+        }
+        for (k, v) in (o["oks_toque"] as? [String: Any]) ?? [:] {
+            if k.count <= 400, let n = (v as? NSNumber)?.intValue, n > 0 { r.oksToque[k] = min(n, 1_000_000) }
         }
         return r
     }
@@ -1672,6 +1843,24 @@ struct Ficha: Equatable {
     var sostenerMs: Int = 0
     var vence: TimeInterval = 0
     var pedido: Date = Date(timeIntervalSince1970: 0)
+    // A2 · lo de TOCAR (contrato con el carril de los dos modos: CONTRATO_A2.md). Todo sale del portero y del sistema.
+    /// Qué haría la mano (y, al escribir, el texto ENTERO).
+    var toque: ToqueFicha? = nil
+    /// El elemento según el sistema.
+    var objetivo: Destino? = nil
+    /// «No tiene puerta»: no se intenta; señala y lo dice.
+    var sinPuerta = false
+    /// «Esto no venía en tu mensaje» (por eso es coral). nil: no es de tocar.
+    var noVenia: Bool? = nil
+    /// Lo que se ve EN VIVO aunque el socio tenga «callado» (solo presentación; no cambia el veredicto).
+    var vivoForzado: Bool? = nil
+    var vivoPor: [String]? = nil
+    /// El agente lo sugirió: la ficha ofrece «Hazlo y lo veo».
+    var ofreceEnVivo: Bool? = nil
+    /// "tocar": esta ficha además prende «Puede tocar y desplazar» para ese agente.
+    var prende: String? = nil
+    /// Con `recordable` de tocar: dónde («sitio:youtube.com», «app:com.apple.Notes»).
+    var recordarLugar: String? = nil
 
     func json() -> [String: Any] {
         var d: [String: Any] = ["salida": salida.rawValue, "tono": tono.rawValue, "id": id, "agente": agente, "titulo": titulo,
@@ -1684,6 +1873,14 @@ struct Ficha: Equatable {
         if let x = leyoCuando { d["leyo_cuando"] = x }
         if let x = recordable { d["recordable"] = x }
         if let x = recordarTexto { d["recordar_texto"] = x }
+        if let x = toque { d["toque"] = x.json() }
+        if let x = objetivo { d["objetivo"] = PorteroJSON.objetivo(x) }
+        if sinPuerta { d["sin_puerta"] = true }
+        if let x = noVenia { d["no_venia"] = x }
+        if let x = vivoForzado { d["en_vivo"] = ["forzado": x, "por": vivoPor ?? []] as [String: Any] }
+        if let x = ofreceEnVivo { d["ofrece_en_vivo"] = x }
+        if let x = prende { d["prende"] = x }
+        if let x = recordarLugar { d["recordar_lugar"] = x }
         return d
     }
 }
@@ -1718,6 +1915,8 @@ enum ArmarFicha {
         case .enviar: return ("mandar algo con", ArmarTarjeta.elemento(d), ArmarTarjeta.donde(d), "elemento", d.sitio)
         case .compartir: return ("compartir con", ArmarTarjeta.elemento(d), ArmarTarjeta.donde(d), "elemento", d.sitio)
         case .subir: return ("subir algo con", ArmarTarjeta.elemento(d), ArmarTarjeta.donde(d), "elemento", d.sitio)
+        case .desplazar: return ("desplazar en", app, ArmarTarjeta.donde(d), "elemento", d.sitio)
+        case .ajustar: return ("mover", ArmarTarjeta.elemento(d), ArmarTarjeta.donde(d), "elemento", d.sitio)
         }
     }
 
@@ -1734,7 +1933,7 @@ enum ArmarFicha {
         case .tarjeta:
             f = Ficha(salida: .ficha, tono: v.color == .naranja ? .coral : .ambar)
             f.titulo = "\(nombre) quiere \(verbo) \(objeto)"
-        case .senalar, .negado:
+        case .senalar, .negado, .sinPuerta:
             f = Ficha(salida: .no, tono: .no)
             f.titulo = "\(nombre) no puede \(verbo) \(objeto)"
             f.puedeSenalar = v.salida == .senalar && puedeSenalar
@@ -1776,7 +1975,7 @@ enum ArmarFicha {
         guard let v = partes.first else { return verbo }
         let c: [String: String] = ["abrir": "abre", "enseñarte": "te enseña", "escribir": "escribe", "llenar": "llena", "apretar": "aprieta",
                                    "elegir": "elige", "mover": "mueve", "renombrar": "renombra", "mandar": "manda", "compartir": "comparte",
-                                   "subir": "sube", "hacer": "hace"]
+                                   "subir": "sube", "hacer": "hace", "desplazar": "desplaza"]
         return ([c[v] ?? v] + partes.dropFirst()).joined(separator: " ")
     }
 }
@@ -1857,13 +2056,16 @@ struct Huella: Equatable {
     var etiqueta: String
     var marco: [Int]
     var ruta: String
+    /// A2 · lo que identifica al elemento (si el sistema lo da): mismo nombre y mismo lugar, pero OTRO elemento, no vale.
+    var ident: String = ""
 
     static func de(_ d: Destino) -> Huella {
         var pagina = ""
         if let u = d.url, let c = URLComponents(string: u) { pagina = (c.host ?? "") + c.path }
         let m = d.marco.map { [Int($0.minX.rounded()), Int($0.minY.rounded()), Int($0.width.rounded()), Int($0.height.rounded())] } ?? []
         return Huella(pid: d.pid, bundle: d.bundle, ventanaId: d.ventanaId, ventana: d.ventana ?? "", pagina: pagina,
-                      rol: d.rol ?? "", etiqueta: d.etiqueta ?? "", marco: m, ruta: (d.ruta ?? "") + "→" + (d.rutaDestino ?? ""))
+                      rol: d.rol ?? "", etiqueta: d.etiqueta ?? "", marco: m, ruta: (d.ruta ?? "") + "→" + (d.rutaDestino ?? ""),
+                      ident: d.ident ?? "")
     }
 
     /// nil si es el mismo destino; si no, qué cambió (en simple).
@@ -1872,6 +2074,7 @@ struct Huella: Equatable {
         if ventanaId != o.ventanaId || ventana != o.ventana { return "cambió la ventana" }
         if pagina != o.pagina { return "cambió la página" }
         if rol != o.rol || etiqueta != o.etiqueta { return "cambió el elemento" }
+        if !ident.isEmpty, !o.ident.isEmpty, ident != o.ident { return "ya no es el mismo elemento" }
         if ruta != o.ruta { return "cambió el archivo" }
         if marco.count == 4, o.marco.count == 4, zip(marco, o.marco).contains(where: { abs($0 - $1) > tolerancia }) { return "el elemento se movió" }
         if marco.count != o.marco.count { return "cambió el elemento" }
@@ -2009,6 +2212,8 @@ enum ArmarTarjeta {
         case .enviar: return ("¿Mando esto?", "Mandar con \(elemento(d))")
         case .compartir: return ("¿Lo comparto?", "Compartir con \(elemento(d))")
         case .subir: return ("¿Lo subo?", "Subir con \(elemento(d))")
+        case .desplazar: return ("¿Desplazo en \(app)?", "Desplazar en \(app)")
+        case .ajustar: return ("¿Muevo \(elemento(d))?", "Mover \(elemento(d))")
         }
     }
 
@@ -2159,7 +2364,8 @@ enum Deshacer {
         case .mover: return .regresarArchivo
         case .renombrar: return .regresarNombre
         case .borrar: return .sacarDePapelera
-        case .presionar, .enviar, .compartir, .subir: return .ninguna
+        case .presionar, .enviar, .compartir, .subir, .desplazar: return .ninguna
+        case .ajustar: return .regresarValor
         }
     }
 
@@ -2449,6 +2655,24 @@ enum Frenos {
 
     static func reloj(_ s: Int) -> String { String(format: "%d:%02d", max(0, s) / 60, max(0, s) % 60) }
 
+    /// A2 · «tu mouse encima»: tu puntero entró al elemento que se va a tocar, o está a menos de `margen` del cursor
+    /// fantasma: se pausa («Pausé: estás aquí. ¿Sigo?»). La app solo PREGUNTA dónde está el puntero; no escucha eventos.
+    static let margenFantasma: CGFloat = 40
+    static func punteroEncima(puntero p: CGPoint, objetivo: CGRect?, fantasma: CGPoint?, margen: CGFloat = margenFantasma) -> Bool {
+        if let o = objetivo, o.contains(p) { return true }
+        if let f = fantasma, hypot(f.x - p.x, f.y - p.y) < margen { return true }
+        return false
+    }
+
+    /// A2 (delta 5) · el margen de gracia del botón de la ficha: salirse tantito, o un instante, NO cancela lo que se
+    /// está sosteniendo. Solo cancela si el puntero está a más de `margen` del botón desde hace más de `gracia`.
+    static let margenBoton: CGFloat = 24
+    static let graciaBoton: TimeInterval = 0.4
+    static func salioDelBoton(puntero p: CGPoint, boton: CGRect, fuera: TimeInterval) -> Bool {
+        if boton.insetBy(dx: -margenBoton, dy: -margenBoton).contains(p) { return false }
+        return fuera > graciaBoton
+    }
+
     /// «Luna está usando tu mouse · paso 3 de 6 · 0:14»
     static func banda(agente: String, paso: Int, de: Int, segundos: Int) -> String {
         "\(agente) está usando tu mouse · paso \(paso) de \(de) · " + reloj(segundos)
@@ -2526,6 +2750,22 @@ final class Portero {
     var nombres: [String: String] = [:]
     private(set) var ceroEnTurno = 0
     private(set) var ejecutadasCero = 0
+    // — A2 · la mano de tocar —
+    /// ¿Esta app trae la mano de tocar prendida? (apagada hasta la ronda de evidencia: sin ella todo sigue como en A1)
+    var manoDeTocar = false
+    /// «Puede tocar y desplazar», por agente; apagado de fábrica. Solo se prende con un clic de una persona (la primera
+    /// ficha, o el menú). Quien hospeda al portero lo carga y lo guarda (ajustes.json: ningún agente lo lee ni lo escribe).
+    var puedeTocar: Set<String> = []
+    var alCambiarTocar: (() -> Void)?
+    /// Lo que el socio escribió en este turno (salió de su burbuja): para «¿venía en tu mensaje?».
+    private(set) var mensaje: String?
+    private(set) var ritmo = Ritmo()
+    /// Los «No» de tocar: el mismo pedido no se vuelve a preguntar en `duraElNo` (salvo que el socio lo pida él).
+    private var negadosToque: [String: (cuando: Date, turno: String)] = [:]
+    private(set) var nosSeguidos = 0
+    /// Tras un «no vi que cambiara nada», la siguiente acción de ese agente se ve en vivo.
+    private var trasSinCambio: Set<String> = []
+    static let duraElNo: TimeInterval = 30 * 60
     /// Cuántas veces se ejecutó algo (o, en ensayo, se habría ejecutado), y por qué vía.
     private(set) var ejecutadas: [(autorizacion: String, porConfianza: Bool)] = []
 
@@ -2537,6 +2777,10 @@ final class Portero {
         var desde: Date
         /// La casilla que traía la ficha (nil: sin casilla).
         var recordable: TipoRecordado? = nil
+        /// A2 · la casilla de tocar (tipo y lugar), si la ficha además prende «Puede tocar y desplazar», y su llave del «No».
+        var recordableToque: (tipo: String, lugar: String)? = nil
+        var prende = false
+        var clave: String? = nil
     }
     private var pendientes: [String: Pendiente] = [:]
     private var autorizaciones: [String: Autorizacion] = [:]
@@ -2556,12 +2800,15 @@ final class Portero {
 
     // — el turno —
     /// Un turno nuevo de la burbuja. Lo que leyó antes en su conversación NO se borra (sigue en la cabeza del agente).
-    func abrirTurno(_ id: String, agente a: String) {
+    func abrirTurno(_ id: String, agente a: String, mensaje m: String? = nil) {
         if turno != nil { cerrarTurno() }
         turno = id
         agente = a
         usadasConfianza = 0
         ceroEnTurno = 0
+        mensaje = m.flatMap { Texto.limpio($0, tope: 4000) }
+        ritmo.turnoNuevo()
+        nosSeguidos = 0
     }
 
     /// Terminó el turno: lo que esperaba tu OK se cancela y ningún OK sobrevive.
@@ -2572,6 +2819,7 @@ final class Portero {
         turno = nil
         usadasConfianza = 0
         ceroEnTurno = 0
+        mensaje = nil
         for a in olvidarAlCerrar { lecturasPor[a] = nil }       // lo que el socio pidió olvidar a medio turno
         olvidarAlCerrar = []
     }
@@ -2668,6 +2916,8 @@ final class Portero {
             return Respuesta(salida: .negado, color: col, motivo: m, ficha: f)
         }
         guard turno != nil else { return no("Nadie me llamó: solo actúo dentro de un turno de la burbuja.") }
+        // A2 · lo que no tiene puerta por su naturaleza (arrastrar, una tecla, el clic derecho): se dice y se señala
+        if manoDeTocar, etapa != .ensayo, let por = Puertas.nunca[p.tipo] { return sinPuerta(p, ds, por, ahora) }
         // ¿el elemento es el que dice el modelo? (lo dice el sistema)
         for d in ds {
             if let m = Coincide.revisar(esperado: p.esperado, sistema: d.etiqueta, rol: d.rol) {
@@ -2682,25 +2932,87 @@ final class Portero {
         }
         // lo que leyó puede subir el color, con grados (ronda 2, H-3)
         let leido = lecturas.grado(turno: turno)
-        let c = Clasificador.porLoLeido(clasificar(p, ds), p, ds, leido: leido,
+        var c = Clasificador.porLoLeido(clasificar(p, ds), p, ds, leido: leido,
                                         sitioConocido: (ds.first?.abrirURL).map { recordados.conocido($0) } ?? false,
                                         direccionNueva: recordados.direccionNueva(ds.first?.abrirURL))
-        // el modo: el que pidió el socio (el modelo lo pasa si él lo dijo) o el de fábrica del agente (segundo plano)
-        let modo = Modo(rawValue: p.modo ?? "") ?? modo(de: agente)
+        // A2 · la mano de tocar: lo que solo vale para apretar, elegir, escribir, desplazar y ajustar DE VERDAD
+        let toque = manoDeTocar && etapa != .ensayo && (p.tipoConocido?.deToque ?? false) && ds.count == 1
+        var venia = true, clave: String? = nil
+        // en un aviso o una hoja (el selector de archivos, «Reemplazar», una confirmación), lo delicado lo aprietas tú
+        if toque, c.color == .naranja, ds.first?.enDialogo == true { c.loAprietasTu = true }
+        if toque, let t = p.tipoConocido, let d0 = ds.first, c.color != .rojo {
+            // «no tiene puerta» y «tiene que verse»: antes de preguntar nada (lo rojo ya se negó arriba, sin decir más)
+            if let por = Puertas.falta(t, p, d0) { return sinPuerta(p, ds, por, ahora, color: c.color) }
+            if let por = Visible.revisar(t, p, d0).motivo {
+                anotar(p, ds, c.color, salida: "negado", resultado: "negado", motivo: por)
+                return no("No lo toco: \(por).", c.color)
+            }
+            venia = Venia.revisar(mensaje: mensaje, tipo: t, destino: d0, pedido: p)
+            let k = Portero.claveToque(agente, p, d0)
+            clave = k
+            // lo que aprietas tú no llega a ficha: no cuenta para los topes ni para los «No»
+            if !(c.color == .naranja && c.loAprietasTu) {
+                if nosSeguidos >= 2 {
+                    let m = "Tu socio ya dijo que no dos veces en este turno: no le pregunto más por tocar. Díselo en una frase y no insistas."
+                    anotar(p, ds, c.color, salida: "negado", resultado: "negado", motivo: m)
+                    return no(m, c.color)
+                }
+                if let n = negadosToque[k], ahora.timeIntervalSince(n.cuando) < Portero.duraElNo, n.turno == (turno ?? "") || !venia {
+                    let min = max(1, Int(ahora.timeIntervalSince(n.cuando) / 60))
+                    let m = "Tu socio dijo que no a esto hace \(min) min: no se lo vuelvo a preguntar (si él lo pide en su mensaje, sí). No lo pidas otra vez."
+                    anotar(p, ds, c.color, salida: "negado", resultado: "negado", motivo: m)
+                    return no(m, c.color)
+                }
+                if let por = ritmo.tope(ahora: ahora) {
+                    anotar(p, ds, c.color, salida: "negado", resultado: "tope", motivo: por)
+                    return no(por, c.color)
+                }
+            }
+            if c.color == .amarillo {
+                // lo que escribe es el único camino por donde podrían salir datos: coral si en este turno leyó OTRA fuente
+                if t == .escribir, leido.grado == .esteTurno, let f = leido.fuente, f.esArchivo || f.bundle != d0.bundle || f.sitio != d0.sitio {
+                    c = Clasificacion(color: .naranja, porque: ["en este turno leyó \(f.texto): lo que escribe podría llevar lo que leyó"])
+                } else if !venia {
+                    c = Clasificacion(color: .naranja, porque: ["esto no venía en tu mensaje"])
+                }
+            }
+            if c.color == .naranja, !c.loAprietasTu, ritmo.coralesTurno >= Ritmo.coralesPorTurno {
+                let m = "Ya te pregunté \(Ritmo.coralesPorTurno) cosas delicadas en este turno: no pregunto más. Díselo en una frase."
+                anotar(p, ds, c.color, salida: "negado", resultado: "tope", motivo: m)
+                return no(m, c.color)
+            }
+        }
+        // el modo: el que pidió el socio (el modelo lo pasa si él lo dijo) o el de fábrica del agente (segundo plano).
+        // A2: al tocar, el agente NO elige el modo (solo puede pedir «enséñame»): manda lo que el socio tiene elegido
+        let modo = toque ? (p.modo == Modo.ensename.rawValue ? Modo.ensename : modo(de: agente)) : (Modo(rawValue: p.modo ?? "") ?? modo(de: agente))
         var conf: Confianza? = nil, porQueNo: String? = nil
         // la confianza solo en ensayo: en A1 (de verdad) está congelada hasta A3
         if etapa == .ensayo && c.color == .amarillo && modo != .conTuCursor && modo != .ensename, let d0 = ds.first {
             (conf, porQueNo) = confianzas.aplica(agente: agente, destino: d0, color: c.color, lecturas: lecturas, usadas: usadasConfianza, ahora: ahora)
         }
-        let hace = etapa == .ensayo ? nil : LoQueHago.deVerdad(p, ds)
+        let hace = etapa == .ensayo ? nil : LoQueHago.deVerdad(p, ds, tocar: manoDeTocar)
         // ronda 2 · A1: lo naranja de abrir una PÁGINA es ficha coral con la dirección entera (ya no «no lo hago»)
         // (junto5: también una página de entregables, que en el turno en que leyó sube a coral)
-        let pagina = p.tipoConocido == .abrir && (Portero.esPagina(ds.first?.abrirURL) || Borrador.es(p, ds.first)
+        // A2: lo naranja de TOCAR también es ficha coral, salvo lo que aprietas tú (enviar, borrar, aceptar…: solo señala)
+        let pagina = (toque && !c.loAprietasTu) || p.tipoConocido == .abrir && (Portero.esPagina(ds.first?.abrirURL) || Borrador.es(p, ds.first)
             || ds.first.map { !$0.esCarpeta && !$0.enFinder && $0.abrirCon != nil && Clasificador.entregableHTML($0.ruta, casa: $0.casa) } == true)
         // ronda 2 (H-2) · lo recordado: solo A1, solo lo que la mano hace, solo amarillo de uno de los tres tipos; nunca si
         // leyó contenido en este turno, ni más de `topePorTurno` en un turno; una página, solo de un sitio conocido
         let tipoRec = etapa == .amarillo && hace == nil && (modo == .segundoPlano || modo == .aLaVista) ? TipoRecordado.de(p, ds, color: c.color) : nil
         var cero = false
+        // A2 · lo recordado de tocar: por agente y por lugar (el sitio, por su nombre EXACTO); nunca lo coral, nunca si
+        // leyó contenido (en este turno o antes), nunca sin «Puede tocar y desplazar»
+        let prende = toque && !puedeTocar.contains(agente)
+        let recToque = toque && c.color == .amarillo && modo != .ensename ? RecordadoToque.de(p, ds) : nil
+        if let rt = recToque, recordados.tieneToque(rt.tipo, agente: agente, lugar: rt.lugar) {
+            if leido.grado != .nada, let f = leido.fuente {
+                porQueNo = (leido.grado == .esteTurno ? "en este turno leyó " : "antes leyó ") + f.texto
+            } else if prende {
+                porQueNo = "todavía no tiene prendido «Puede tocar y desplazar»"
+            } else {
+                cero = true
+            }
+        }
         if let t = tipoRec, recordados.tiene(t) {
             if leido.grado == .esteTurno, let f = leido.fuente {
                 porQueNo = "en este turno leyó \(f.texto)"
@@ -2712,13 +3024,35 @@ final class Portero {
                 cero = true
             }
         }
-        let v = Politica.decidir(c, modo: modo, etapa: etapa, mouse: mouse(de: agente), confianza: conf != nil, hace: hace,
+        var v = Politica.decidir(c, modo: modo, etapa: etapa, mouse: mouse(de: agente), confianza: conf != nil, hace: hace,
                                  fichaNaranja: pagina, cero: cero)
+        if toque, c.color == .naranja, c.loAprietasTu, v.salida == .senalar {
+            v.motivo = "Esto lo aprietas tú (\(c.porque.first ?? "sale de tu compu o no se deshace")): solo te enseño dónde."
+        }
         let nombre = nombreVisible(agente)
         func ficha(_ id: String, _ t: Tarjeta?, _ rec: TipoRecordado?) -> Ficha {
-            ArmarFicha.de(v, pedido: p, destinos: ds, agente: agente, nombre: nombre, id: id, tarjeta: t, leido: leido,
-                          recordable: rec, oks: rec.map { recordados.cuenta($0) } ?? 0, puedeSenalar: c.puedeSenalar, ahora: ahora,
-                          turno: turno)
+            var f = ArmarFicha.de(v, pedido: p, destinos: ds, agente: agente, nombre: nombre, id: id, tarjeta: t, leido: leido,
+                                  recordable: rec, oks: rec.map { recordados.cuenta($0) } ?? 0, puedeSenalar: c.puedeSenalar, ahora: ahora,
+                                  turno: turno)
+            guard toque, let tp = p.tipoConocido, let d0 = ds.first else { return f }
+            f.toque = ToqueFicha.de(tp, p, d0)
+            f.objetivo = d0
+            f.noVenia = !venia
+            let por = Presentar.forzado(color: v.color, tipo: tp, trasSinCambio: trasSinCambio.contains(agente))
+            f.vivoForzado = !por.isEmpty
+            f.vivoPor = por
+            if f.salida == .ficha {
+                if p.sugiereVivo { f.ofreceEnVivo = true }
+                if prende { f.prende = "tocar" }
+                // la casilla de tocar: solo ámbar, de uno de los dos tipos, y nunca si leyó contenido
+                if f.tono == .ambar, leido.grado == .nada, let rt = recToque {
+                    f.recordable = rt.tipo
+                    f.recordarLugar = rt.lugar
+                    f.recordarTexto = RecordadoToque.casilla(rt.tipo, lugar: rt.lugar)
+                    f.ofrecerRecordar = recordados.cuentaToque(rt.tipo, agente: agente, lugar: rt.lugar) + 1 >= Recordados.ofrecerA
+                }
+            }
+            return f
         }
         switch v.salida {
         case .libre:
@@ -2735,7 +3069,19 @@ final class Portero {
             anotar(p, ds, v.color, salida: "confianza", resultado: "autorizado", motivo: v.motivo, confianza: k.id)
             return Respuesta(salida: .confianza, color: v.color, motivo: v.motivo, autorizacion: a.id, ensayo: etapa == .ensayo,
                              ficha: ficha(a.id, nil, nil))
+        case .sinPuerta:
+            break
         case .cero:
+            if toque, cero, let rt = recToque {
+                ritmo.pedido(ahora: ahora, coral: false)
+                let a = Autorizacion(id: nuevoId(), tarjeta: "", tipo: p.tipo, huellas: Huella.lote(ds, p.tipoConocido), desde: ahora, porRecordado: rt.tipo)
+                autorizaciones[a.id] = a
+                let m = "Ya no te pregunto para esto: lo recordaste («\(RecordadoToque.casilla(rt.tipo, lugar: rt.lugar))»)."
+                anotar(p, ds, v.color, salida: "cero", resultado: "autorizado", motivo: m, recordado: rt.tipo, venia: venia)
+                var f = ficha(a.id, nil, nil)
+                f.motivo = m
+                return Respuesta(salida: .cero, color: v.color, motivo: m, autorizacion: a.id, ensayo: false, ficha: f)
+            }
             guard let t = tipoRec, cero else { break }
             ceroEnTurno += 1
             let a = Autorizacion(id: nuevoId(), tarjeta: "", tipo: p.tipo, huellas: Huella.lote(ds, p.tipoConocido), desde: ahora, porRecordado: t.rawValue)
@@ -2753,11 +3099,14 @@ final class Portero {
         let rec = v.color == .amarillo && leido.grado != .esteTurno ? tipoRec : nil
         let t = ArmarTarjeta.de(id: nuevoId(), pedido: p, destinos: ds, color: v.color, agente: agente, modo: modo,
                                 etapa: etapa, lecturas: lecturas, recordable: rec)
-        pendientes[t.id] = Pendiente(tarjeta: t, pedido: p, destinos: ds, huellas: Huella.lote(ds, p.tipoConocido), desde: ahora,
-                                     recordable: t.recordable.flatMap(TipoRecordado.init(rawValue:)))
-        let m = porQueNo.map { "Te pido tu OK (\($0))." } ?? v.motivo
-        anotar(p, ds, v.color, salida: "tarjeta", resultado: "pedido", motivo: m, tarjeta: t.id)
         var f = ficha(t.id, t, rec)
+        pendientes[t.id] = Pendiente(tarjeta: t, pedido: p, destinos: ds, huellas: Huella.lote(ds, p.tipoConocido), desde: ahora,
+                                     recordable: t.recordable.flatMap(TipoRecordado.init(rawValue:)),
+                                     recordableToque: f.recordarLugar.flatMap { l in f.recordable.map { ($0, l) } },
+                                     prende: prende, clave: clave)
+        if toque { ritmo.pedido(ahora: ahora, coral: v.color == .naranja) }
+        let m = porQueNo.map { "Te pido tu OK (\($0))." } ?? v.motivo
+        anotar(p, ds, v.color, salida: "tarjeta", resultado: "pedido", motivo: m, tarjeta: t.id, venia: toque ? venia : nil)
         f.motivo = v.color == .naranja ? (c.porque.first ?? m) : m
         return Respuesta(salida: .tarjeta, color: v.color, motivo: m, tarjeta: t, ensayo: etapa == .ensayo, ficha: f)
     }
@@ -2835,6 +3184,26 @@ final class Portero {
                 if p.pedido.borrador, let b = Borrador.de(p.destinos.first?.abrirURL ?? ""), recordados.conocerCorreos(b.para) { cambio = true }
                 if cambio { alCambiarRecordados?() }
             }
+            // A2 · tocar: el clic del socio prende «Puede tocar y desplazar» (si la ficha lo traía), cuenta su «sí» (por
+            // agente y lugar) y, con la casilla, lo recuerda. Un «sí» corta la racha de «No».
+            if p.pedido.tipoConocido?.deToque == true, manoDeTocar {
+                nosSeguidos = 0
+                if let k = p.clave { negadosToque[k] = nil }
+                if p.prende, !puedeTocar.contains(p.tarjeta.agente) {
+                    puedeTocar.insert(p.tarjeta.agente)
+                    registro.append(linea(["tipo": "tocar", "resultado": "prendido", "para": p.tarjeta.agente]))
+                    alCambiarTocar?()
+                }
+                if c == .amarillo, let rt = p.recordableToque {
+                    let n = recordados.contarToque(rt.tipo, agente: p.tarjeta.agente, lugar: rt.lugar)
+                    if recordar || confiar {
+                        recordados.darToque(rt.tipo, agente: p.tarjeta.agente, lugar: rt.lugar, ahora: reloj())
+                        recordo = rt.tipo + " · " + rt.lugar
+                    }
+                    _ = n
+                    alCambiarRecordados?()
+                }
+            }
             let a = Autorizacion(id: nuevoId(), tarjeta: tarjeta, tipo: p.pedido.tipo, huellas: p.huellas, desde: reloj())
             autorizaciones[a.id] = a
             anotar(p.pedido, p.destinos, c, salida: "tarjeta", resultado: "autorizado", motivo: r == "a_la_vista" ? "OK, a la vista" : "OK",
@@ -2851,6 +3220,10 @@ final class Portero {
             anotar(p.pedido, p.destinos, c, salida: "tarjeta", resultado: r, motivo: r == "vencida" ? "nadie contestó" : "cambió lo de enfrente", tarjeta: tarjeta)
             return Respuesta(salida: .negado, color: c, motivo: r == "vencida" ? "Nadie contestó la tarjeta: no lo hice." : "Lo de enfrente cambió: lo cancelé.")
         default:
+            if p.pedido.tipoConocido?.deToque == true, manoDeTocar, let k = p.clave {
+                negadosToque[k] = (reloj(), turno ?? "")       // «No» = 30 minutos sin volver a preguntar lo mismo
+                nosSeguidos += 1
+            }
             anotar(p.pedido, p.destinos, c, salida: "tarjeta", resultado: "no", motivo: "dijo que no", tarjeta: tarjeta)
             return Respuesta(salida: .negado, color: c, motivo: "El socio dijo que no. No lo vuelvas a pedir en este turno si él no lo pide.")
         }
@@ -2873,6 +3246,7 @@ final class Portero {
         }
         a.usada = true
         autorizaciones[autorizacion] = nil
+        if TipoAccion(rawValue: a.tipo)?.deToque == true { ritmo.hecho(ahora: reloj()) }
         ejecutadas.append((a.id, a.porConfianza != nil))
         if a.porRecordado != nil { ejecutadasCero += 1 }
         registro.append(linea(["tipo": a.tipo, "resultado": etapa == .ensayo ? "ensayo" : "hecho", "autorizacion": a.id,
@@ -2882,6 +3256,57 @@ final class Portero {
                           ensayo: etapa == .ensayo)
         r.ejecutada = true
         return r
+    }
+
+    // — A2 · tocar —
+    /// «No tiene puerta»: se anota y se contesta con su ficha de «no» (que se puede señalar). Nunca se intenta.
+    private func sinPuerta(_ p: PedidoAccion, _ ds: [Destino], _ por: String, _ ahora: Date, color: ColorAccion = .amarillo) -> Respuesta {
+        let m = "No tiene puerta: \(por). Te enseño dónde y lo haces tú. (Para el agente: ya se lo enseñé; no busques otro camino.)"
+        var f = Ficha(salida: .no, tono: .no)
+        f.agente = agente
+        f.motivo = m
+        f.pedido = ahora
+        f.sinPuerta = true
+        f.objetivo = ds.first
+        let d0 = ds.first ?? Destino()
+        f.puedeSenalar = Clasificador.puedeSenalar(d0, vetados: vetados) == nil
+        f.verbo = Puertas.verbo[p.tipo] ?? ArmarFicha.verboYObjeto(p.tipoConocido, ds).verbo
+        f.objeto = ArmarTarjeta.elemento(d0)
+        f.detalle = ArmarTarjeta.donde(d0)
+        f.sitio = d0.sitio
+        f.titulo = "\(nombreVisible(agente)) no puede \(f.verbo) \(f.objeto)"
+        anotar(p, ds, color, salida: "sin_puerta", resultado: "sin_puerta", motivo: por)
+        return Respuesta(salida: .sinPuerta, color: color, motivo: m, ficha: f)
+    }
+
+    /// La llave de «lo mismo» para el «No» de 30 minutos: agente × tipo × lugar × el nombre real (y, al escribir, el texto).
+    static func claveToque(_ agente: String, _ p: PedidoAccion, _ d: Destino) -> String {
+        let lugar = d.sitio.map { "sitio:" + $0 } ?? ("app:" + d.bundle)
+        var k = [agente, p.tipo, lugar, Busqueda.normal(d.etiqueta ?? ""), p.hacia ?? "", Busqueda.normal(p.hasta ?? "")]
+        if p.tipoConocido == .escribir { k.append(Busqueda.normal(p.valor ?? "")) }
+        return k.joined(separator: "|")
+    }
+
+    /// Lo que falta esperar para que pasen 700 ms desde el toque anterior (una acción a la vez).
+    func esperaDeRitmo() -> TimeInterval { ritmo.espera(ahora: reloj()) }
+
+    /// ¿La siguiente acción de este agente se ve en vivo por un «no vi que cambiara nada»?
+    func veraLaSiguiente(_ a: String) -> Bool { trasSinCambio.contains(a) }
+
+    /// «Puede tocar y desplazar», desde el menú del Compañero (un clic de una persona).
+    func cambiarTocar(_ a: String, _ si: Bool) {
+        guard !a.isEmpty, puedeTocar.contains(a) != si else { return }
+        if si { puedeTocar.insert(a) } else { puedeTocar.remove(a) }
+        registro.append(linea(["tipo": "tocar", "resultado": si ? "prendido" : "apagado", "para": a]))
+        alCambiarTocar?()
+    }
+
+    /// La mano terminó un toque: su renglón de la bitácora (siempre, en los dos modos) con lo que PASÓ de verdad.
+    func anotarToque(_ r: RegistroToque) {
+        if r.comprobado { trasSinCambio.remove(agente) } else if r.resultado == "sin_cambio" { trasSinCambio.insert(agente) }
+        var o = r.json()
+        o["leyo_grado"] = lecturas.grado(turno: turno).grado.rawValue
+        registro.append(linea(o))
     }
 
     // — la bitácora —
@@ -2895,7 +3320,7 @@ final class Portero {
     }
 
     private func anotar(_ p: PedidoAccion, _ ds: [Destino], _ c: ColorAccion, salida: String, resultado: String, motivo: String,
-                        tarjeta: String? = nil, confianza: String? = nil, recordado: String? = nil) {
+                        tarjeta: String? = nil, confianza: String? = nil, recordado: String? = nil, venia: Bool? = nil) {
         let d0 = ds.first ?? Destino()
         var o: [String: Any] = ["tipo": p.tipo, "color": c.rawValue, "salida": salida, "resultado": resultado, "motivo": motivo,
                                 "modo": p.modo ?? modo(de: agente).rawValue, "app": d0.app, "bundle": d0.bundle,
@@ -2916,9 +3341,650 @@ final class Portero {
         if let t = tarjeta { o["tarjeta"] = t }
         if let k = confianza { o["confianza"] = k }
         if let k = recordado { o["recordado"] = k }
+        if let x = venia { o["venia"] = x }
+        if let x = d0.urlMarco, d0.sitio != d0.sitioVentana { o["sitio_ventana"] = d0.sitioVentana ?? ""; o["url_marco"] = BitacoraAcciones.corto(x, 300) ?? "" }
+        if let x = d0.enlace { o["enlace"] = BitacoraAcciones.corto(x, 300) ?? "" }
+        if let x = p.hacia { o["hacia"] = x }
+        if let x = p.hasta { o["hasta"] = x }
         let g = lecturas.grado(turno: turno).grado
         if g != .nada { o["leyo_grado"] = g.rawValue }
         registro.append(linea(o))
+    }
+}
+
+// MARK: A2 · la mano de tocar: lo que decide el portero ANTES de que exista el toque (lógica pura; la mano es Tocar.swift)
+
+/// Lo que el socio recordó de TOCAR: «no me preguntes para controles de video en youtube.com». Por agente y por lugar.
+struct RecordadoToque: Equatable {
+    static let controlesDeVer = "controles_de_ver"
+    static let desplazar = "desplazar"
+    var tipo: String
+    var agente: String
+    /// «sitio:<nombre exacto>» o «app:<identificador>»
+    var lugar: String
+    var desde: Date
+
+    static func valido(tipo: String, agente: String, lugar: String) -> Bool {
+        guard tipo == controlesDeVer || tipo == desplazar, !agente.isEmpty, agente.count <= 200 else { return false }
+        if lugar.hasPrefix("sitio:") { return tipo != "" && Recordados.nombreComun(String(lugar.dropFirst(6))) }
+        if lugar.hasPrefix("app:"), tipo == desplazar {
+            let b = String(lugar.dropFirst(4))
+            return !b.isEmpty && b.count <= 200 && b.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-" || $0 == "_") }
+        }
+        return false
+    }
+
+    /// El tipo y el lugar de un pedido de tocar, por lo que dice el SISTEMA, o nil si no es de los que se recuerdan:
+    /// desplazar (un sitio o una app) y apretar un control de ver de un sitio (el sitio del elemento: el de su marco).
+    static func de(_ p: PedidoAccion, _ ds: [Destino]) -> (tipo: String, lugar: String)? {
+        guard ds.count == 1, let d = ds.first, let t = p.tipoConocido, !d.sitioDesconocido else { return nil }
+        let lugar: String
+        if let h = d.sitio { lugar = "sitio:" + h } else if !d.navegador, !d.bundle.isEmpty { lugar = "app:" + d.bundle } else { return nil }
+        var tipo: String? = nil
+        if t == .desplazar { tipo = desplazar }
+        if t == .presionar, d.sitio != nil, d.rol != "AXLink", Clasificador.controlDeVer(d) { tipo = controlesDeVer }
+        guard let x = tipo, valido(tipo: x, agente: "a", lugar: lugar) else { return nil }
+        return (x, lugar)
+    }
+
+    static func casilla(_ tipo: String, lugar: String) -> String {
+        let donde = lugar.hasPrefix("sitio:") ? String(lugar.dropFirst(6)) : "esta app"
+        return tipo == desplazar ? "No me preguntes para desplazar en \(donde)" : "No me preguntes para controles de video en \(donde)"
+    }
+
+    func json() -> [String: Any] { ["tipo": tipo, "agente": agente, "lugar": lugar, "desde": desde.timeIntervalSince1970] }
+}
+
+/// Las cuatro manos de tocar (manos_mcp: senalar_y_tocar, desplazar, escribir_en, ajustar) → pedidos de `actuar`. Aquí
+/// no se decide nada: solo se traduce, y por el camino MÁS estricto (todo lo de apretar entra como «presionar»: en un
+/// sitio, lo que no es un control de ver es coral). El agente no puede pasar el modo: solo sugerir verlo en vivo.
+enum PedidoToque {
+    static let herramientas = ["senalar_y_tocar", "desplazar", "escribir_en", "ajustar"]
+    static let maxPasos = 3
+
+    private static func num(_ v: Any?) -> Int? { (v as? NSNumber).flatMap { CFGetTypeID($0) == CFBooleanGetTypeID() ? nil : $0.intValue } }
+    private static func cad(_ v: Any?) -> String? { (v as? String).flatMap { Texto.limpio($0, tope: 120) } }
+    private static func si(_ v: Any?) -> Bool { (v as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } ?? false }
+
+    /// A qué apunta: por su texto (lo busca la app; es también cómo cree el agente que se llama) o por su número.
+    private static func apunta(_ o: [String: Any], _ claves: [String]) -> [String: Any]? {
+        var d: [String: Any] = [:]
+        for k in claves { if let t = cad(o[k]) { d["texto"] = t; d["esperado"] = t; break } }
+        if let n = num(o["numero"]) ?? num(o["elemento"]), n >= 1 { d["elemento"] = n }
+        return d.isEmpty ? nil : d
+    }
+
+    /// Los pasos de `senalar_y_tocar` (1 a 3): cada uno, un pedido de «presionar».
+    static func pasos(_ a: [String: Any]) -> ([[String: Any]]?, String?) {
+        var lista: [[String: Any]] = []
+        if let ps = a["pasos"] as? [[String: Any]] {
+            guard !ps.isEmpty, ps.count <= maxPasos else { return (nil, "senalar_y_tocar lleva de 1 a \(maxPasos) pasos: una intención por llamada.") }
+            for x in ps {
+                guard let d = apunta(x, ["texto"]) else { return (nil, "Cada paso dice qué apretar: su texto o su número de leer_ventana.") }
+                lista.append(d)
+            }
+        } else if let d = apunta(a, ["texto"]) {
+            lista = [d]
+        } else {
+            return (nil, "Di qué apretar: texto (lo que dice el botón) o numero (el de leer_ventana).")
+        }
+        let vivo = si(a["sugiere_en_vivo"])
+        return (lista.map { var d = $0; d["accion"] = "presionar"; if vivo { d["sugiere_en_vivo"] = true }; return d }, nil)
+    }
+
+    /// Los argumentos de una de las cuatro → los de `actuar` (el primero, si son varios pasos), o el error en una frase.
+    static func deHerramienta(_ nombre: String, _ a: [String: Any]) -> ([String: Any]?, String?) {
+        var d: [String: Any]
+        switch nombre {
+        case "senalar_y_tocar":
+            let (ps, e) = pasos(a)
+            guard let p = ps?.first else { return (nil, e) }
+            return (p, nil)
+        case "desplazar":
+            d = ["accion": "desplazar"]
+            if let h = cad(a["hasta"]) { d["hasta"] = h } else {
+                let hacia = (cad(a["hacia"]) ?? "abajo").lowercased()
+                guard ["abajo", "arriba", "inicio", "final"].contains(hacia) else { return (nil, "hacia: abajo, arriba, inicio o final (o usa hasta=\"…\").") }
+                let todo = (cad(a["cuanto"]) ?? "pantalla").lowercased() == "todo"
+                d["hacia"] = todo ? (hacia == "arriba" || hacia == "inicio" ? "inicio" : "final") : hacia
+            }
+            if let en = apunta(a, ["en"]) { d["texto"] = en["texto"]; if let n = en["elemento"] { d["elemento"] = n } }
+        case "escribir_en":
+            guard let c = apunta(a, ["campo"]) else { return (nil, "Di en qué campo: campo (su nombre) o numero (el de leer_ventana).") }
+            guard let t = a["texto"] as? String else { return (nil, "Falta «texto»: lo que se escribe (sin Enter).") }
+            d = c
+            d["accion"] = "escribir"
+            d["valor"] = t
+            if (cad(a["modo"]) ?? "") == "agregar" { d["agregar"] = true }
+        case "ajustar":
+            guard let c = apunta(a, ["control"]) else { return (nil, "Di qué control: control (su nombre) o numero (el de leer_ventana).") }
+            let hacia = (cad(a["hacia"]) ?? "").lowercased()
+            guard let h = ["subir": "arriba", "arriba": "arriba", "mas": "arriba", "más": "arriba", "bajar": "abajo", "abajo": "abajo", "menos": "abajo"][hacia] else {
+                return (nil, "hacia: subir o bajar.")
+            }
+            d = c
+            d["accion"] = "ajustar"
+            d["hacia"] = h
+            if let n = num(a["pasos"]) { d["pasos"] = n }
+        default:
+            return (nil, "No conozco la herramienta «\(nombre)».")
+        }
+        if si(a["sugiere_en_vivo"]) { d["sugiere_en_vivo"] = true }
+        return (d, nil)
+    }
+}
+
+/// Lo que la ficha dice del toque (lo arma la app; del agente solo viene el texto que escribiría, ENTERO).
+struct ToqueFicha: Equatable {
+    var tipo: String
+    var hacia: String? = nil
+    var hasta: String? = nil
+    var pasos: Int? = nil
+    var texto: String? = nil
+    var antes: String? = nil
+    /// El elemento está fuera de la vista y tiene «llevar a la vista»: «Bajo hasta «X» y lo aprieto».
+    var bajaPrimero = false
+
+    static func de(_ t: TipoAccion, _ p: PedidoAccion, _ d: Destino) -> ToqueFicha {
+        var x = ToqueFicha(tipo: t.rawValue)
+        if t == .desplazar { x.hacia = p.hasta == nil ? (p.hacia ?? "abajo") : nil; x.hasta = p.hasta }
+        if t == .ajustar { x.hacia = p.hacia ?? "arriba"; x.pasos = p.pasos ?? 1; x.antes = d.valor }
+        if t == .escribir { x.texto = p.valor ?? ""; x.antes = d.valor }
+        if t == .elegir { x.antes = d.valor }
+        x.bajaPrimero = Visible.revisar(t, p, d).bajaPrimero
+        return x
+    }
+
+    func json() -> [String: Any] {
+        var o: [String: Any] = ["tipo": tipo]
+        if let x = hacia { o["hacia"] = x }
+        if let x = hasta { o["hasta"] = x }
+        if let x = pasos { o["pasos"] = x }
+        if let x = texto { o["texto"] = x }
+        if let x = antes { o["antes"] = BitacoraAcciones.corto(x) ?? "" }
+        if bajaPrimero { o["baja_primero"] = true }
+        return o
+    }
+}
+
+/// «No tiene puerta» (C14-a): la app lo sabe ANTES de intentar. Lo que la mano no puede pedir por accesibilidad no se
+/// prueba «a ver si pega», y nunca se cambia a eventos de verdad.
+enum Puertas {
+    /// Lo que no existe en la mano, por su naturaleza.
+    static let nunca: [String: String] = [
+        "arrastrar": "arrastrar necesita tu mouse", "soltar": "soltar algo necesita tu mouse", "tecla": "apretar teclas necesita tu teclado",
+        "atajo": "los atajos necesitan tu teclado", "enter": "Enter lo aprietas tú", "clic_derecho": "el clic derecho necesita tu mouse",
+        "doble_clic": "el doble clic necesita tu mouse", "clic": "hacer clic en un punto necesita tu mouse"]
+    static let verbo: [String: String] = ["arrastrar": "arrastrar", "soltar": "soltar", "tecla": "apretar una tecla en", "atajo": "usar un atajo en",
+                                          "enter": "apretar Enter en", "clic_derecho": "hacer clic derecho en", "doble_clic": "hacer doble clic en",
+                                          "clic": "hacer clic en"]
+
+    /// nil si el elemento tiene la puerta que esa acción necesita; si no, por qué (en simple).
+    static func falta(_ t: TipoAccion, _ p: PedidoAccion, _ d: Destino) -> String? {
+        guard let a = d.acciones else { return "no pude leer qué se le puede pedir a ese elemento" }
+        func tiene(_ x: String...) -> Bool { x.contains { a.contains($0) } }
+        switch t {
+        case .presionar: return tiene("AXPress", "AXPick") ? nil : "ese elemento no ofrece «apretar» (es un lienzo o un dibujo, no un botón)"
+        case .elegir: return tiene("AXPress", "AXPick") ? nil : "ese elemento no ofrece «elegir»"
+        case .escribir: return tiene("AXValue") ? nil : "ese campo no deja cambiar su texto desde fuera"
+        case .ajustar: return tiene("AXIncrement", "AXDecrement") ? nil : "ese control no ofrece subir ni bajar"
+        case .desplazar:
+            if p.hasta != nil { return tiene("AXScrollToVisible", "AXScrollBar") ? nil : "no hay cómo llevar eso a la vista sin tu mouse" }
+            return tiene("AXScrollBar") ? nil : "ahí no hay una barra de desplazamiento que se pueda mover sin tu mouse"
+        default: return nil
+        }
+    }
+}
+
+/// El elemento tiene que VERSE (4.2.7): habilitado, de 8×8 pt o más y dentro de su ventana. Fuera de la vista solo vale
+/// si tiene «llevar a la vista» (la misma ficha: «Bajo hasta «X» y lo aprieto»).
+enum Visible {
+    static let minimo: CGFloat = 8
+
+    static func revisar(_ t: TipoAccion, _ p: PedidoAccion, _ d: Destino) -> (motivo: String?, bajaPrimero: Bool) {
+        if d.habilitado == false { return ("está apagado (no se puede usar ahora)", false) }
+        if t == .desplazar { return (nil, false) }              // se desplaza un área; a dónde llega se comprueba después
+        guard let m = d.marco else { return ("no pude ver dónde está", false) }
+        if m.width < minimo || m.height < minimo { return ("mide \(Int(m.width))×\(Int(m.height)): no se ve", false) }
+        guard let v = d.marcoVentana else { return (nil, false) }
+        let dentro = m.intersection(v)
+        if dentro.isNull || dentro.width < minimo || dentro.height < minimo {
+            if d.acciones?.contains("AXScrollToVisible") == true { return (nil, true) }
+            return ("está fuera de lo que se ve en su ventana", false)
+        }
+        return (nil, false)
+    }
+}
+
+/// «¿Venía en tu mensaje?» (C7-a): una comparación de la APP entre lo que el socio escribió en este turno y el nombre
+/// REAL del elemento (con sus sinónimos: play · reproducir · ponle). No es una opinión del agente. Si falla, falla hacia
+/// preguntar más (sin mensaje, «no venía»).
+enum Venia {
+    static let vacias: Set<String> = ["el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "en", "y", "o", "a", "al", "que", "por",
+                                      "para", "con", "sin", "lo", "le", "les", "me", "mi", "mis", "tu", "tus", "su", "sus", "este", "esta", "esto",
+                                      "ese", "esa", "eso", "es", "the", "to", "of", "and", "or", "in", "on", "it", "is", "this", "that", "boton",
+                                      "botones", "button", "campo", "enlace", "link", "opcion", "casilla", "dale", "paso", "favor", "porfa", "ahi",
+                                      "aqui", "mas", "muy", "ya", "si", "no", "como", "todo", "algo"]
+
+    static func palabras(_ s: String) -> Set<String> {
+        Set(Busqueda.normal(s).split(separator: " ").map(String.init).filter { ($0.count >= 3 || $0.allSatisfy { $0.isNumber }) && !vacias.contains($0) })
+    }
+
+    /// Las palabras del mensaje, más las de cada grupo de sinónimos que el mensaje toque (por palabra o frase entera).
+    static func delMensaje(_ m: String, sinonimos: [[String]]) -> Set<String> {
+        var out = palabras(m)
+        let t = " " + Busqueda.normal(m) + " "
+        for g in sinonimos where g.contains(where: { t.contains(" " + $0 + " ") }) { for x in g { out.formUnion(palabras(x)) } }
+        return out
+    }
+
+    /// Dos palabras «son la misma» si son iguales o comparten sus primeras 5 letras o más (reproducir · reproduce).
+    static func parecidas(_ a: String, _ b: String) -> Bool {
+        if a == b { return true }
+        let n = zip(a, b).prefix { $0 == $1 }.count
+        return n >= 5
+    }
+
+    static func toca(_ nombre: String, _ dichas: Set<String>, sinonimos: [[String]]) -> Bool {
+        var del = palabras(Clasificador.sinAtajo(nombre))
+        let t = " " + Clasificador.sinAtajo(nombre) + " "
+        for g in sinonimos where g.contains(where: { t.contains(" " + $0 + " ") }) { for x in g { del.formUnion(palabras(x)) } }
+        return del.contains { x in dichas.contains { parecidas(x, $0) } }
+    }
+
+    static func revisar(mensaje: String?, tipo: TipoAccion, destino d: Destino, pedido p: PedidoAccion,
+                        sinonimos: [[String]] = Reglas.actual.sinonimos, desplazar: [String] = Clasificador.pideDesplazar) -> Bool {
+        guard let m = mensaje, !Busqueda.normal(m).isEmpty else { return false }
+        let dichas = delMensaje(m, sinonimos: sinonimos)
+        let texto = " " + Busqueda.normal(m) + " "
+        switch tipo {
+        case .desplazar:
+            if desplazar.contains(where: { texto.contains(" " + $0 + " ") }) { return true }
+            return p.hasta.map { toca($0, dichas, sinonimos: sinonimos) } ?? false
+        case .escribir:
+            let v = Busqueda.normal(p.valor ?? "")
+            if !v.isEmpty, texto.contains(" " + v + " ") { return true }
+            return toca(d.etiqueta ?? "", dichas, sinonimos: sinonimos)
+        default:
+            return toca(d.etiqueta ?? "", dichas, sinonimos: sinonimos)
+        }
+    }
+}
+
+/// Los topes de ritmo (4.5): una acción a la vez con 700 ms entre dos; por turno, 12 pedidos de tocar y 3 corales; por
+/// minuto, 20.
+struct Ritmo: Equatable {
+    static let entreDos: TimeInterval = 0.7
+    static let porTurno = 12
+    static let coralesPorTurno = 3
+    static let porMinuto = 20
+
+    private(set) var pedidosTurno = 0
+    private(set) var coralesTurno = 0
+    private var recientes: [Date] = []
+    private var ultimo: Date? = nil
+
+    mutating func turnoNuevo() { pedidosTurno = 0; coralesTurno = 0 }
+
+    /// nil si puede pedir otra; si no, la frase para el agente.
+    func tope(ahora: Date) -> String? {
+        if pedidosTurno >= Ritmo.porTurno {
+            return "Ya van \(pedidosTurno) acciones de tocar en este turno (el tope es \(Ritmo.porTurno)): paro aquí. Dile al socio qué falta y que te lo pida otra vez si quiere seguir."
+        }
+        if recientes.filter({ ahora.timeIntervalSince($0) < 60 }).count >= Ritmo.porMinuto {
+            return "Ya van \(Ritmo.porMinuto) acciones de tocar en un minuto: espero. No insistas ahora."
+        }
+        return nil
+    }
+
+    /// Un pedido de tocar que llegó a ficha o a cero toques.
+    mutating func pedido(ahora: Date, coral: Bool) {
+        pedidosTurno += 1
+        if coral { coralesTurno += 1 }
+        recientes = recientes.filter { ahora.timeIntervalSince($0) < 60 } + [ahora]
+    }
+
+    /// Lo que falta para que pasen 700 ms desde el toque anterior.
+    func espera(ahora: Date) -> TimeInterval {
+        guard let u = ultimo else { return 0 }
+        return max(0, Ritmo.entreDos - ahora.timeIntervalSince(u))
+    }
+
+    mutating func hecho(ahora: Date) { ultimo = ahora }
+}
+
+// MARK: A2 · los dos modos son SOLO presentación (no entran al veredicto)
+
+/// Cómo se ENSEÑA una acción: callada (en segundo plano: una línea «hice X») o en vivo (el cursor fantasma vuela).
+struct Presentacion: Equatable {
+    /// .segundoPlano o .aLaVista
+    var modo: Modo
+    /// fabrica · pastilla · ficha · forzado · llamada · tapada
+    var quien: String
+    var forzadoPor: [String] = []
+    /// La ventana no se ve: «Lo hice detrás de tu ventana».
+    var detras = false
+
+    var enVivo: Bool { modo == .aLaVista }
+
+    func json() -> [String: Any] { ["modo": modo.rawValue, "quien": quien, "forzado_por": forzadoPor, "detras": detras] }
+}
+
+enum Presentar {
+    /// Lo que se ve en vivo aunque el socio tenga «callado» (C13-a, con el delta 4): lo coral, escribir en un campo y la
+    /// siguiente tras un «no vi que cambiara nada». «La primera vez en un sitio» ya NO fuerza (sí lleva su ficha).
+    static func forzado(color: ColorAccion, tipo: TipoAccion?, trasSinCambio: Bool) -> [String] {
+        var por: [String] = []
+        if color == .naranja { por.append("coral") }
+        if tipo == .escribir { por.append("escribir") }
+        if trasSinCambio { por.append("tras_sin_cambio") }
+        return por
+    }
+
+    /// `elegido`: la pastilla del agente («Callado | Míralo»). `porFicha`: el socio apretó «Hazlo y lo veo».
+    /// Orden: una llamada o compartir pantalla gana a TODO (callado, sin fantasma ni capa: delta 3) → la ventana tapada
+    /// (no se trae al frente: callado, y se dice) → lo forzado → la ficha → la pastilla.
+    static func decidir(elegido: Modo, porFicha: Bool, color: ColorAccion, tipo: TipoAccion?, trasSinCambio: Bool,
+                        ventanaVisible: Bool, enLlamada: Bool) -> Presentacion {
+        let por = forzado(color: color, tipo: tipo, trasSinCambio: trasSinCambio)
+        if enLlamada { return Presentacion(modo: .segundoPlano, quien: "llamada", forzadoPor: por) }
+        let quiere = !por.isEmpty || porFicha || elegido == .aLaVista
+        if !ventanaVisible { return Presentacion(modo: .segundoPlano, quien: quiere ? "tapada" : "fabrica", forzadoPor: por, detras: true) }
+        if !por.isEmpty { return Presentacion(modo: .aLaVista, quien: "forzado", forzadoPor: por) }
+        if porFicha { return Presentacion(modo: .aLaVista, quien: "ficha") }
+        if elegido == .aLaVista { return Presentacion(modo: .aLaVista, quien: "pastilla") }
+        return Presentacion(modo: .segundoPlano, quien: "fabrica")
+    }
+}
+
+// MARK: A2 · la mano: lo que leyó antes y después, qué cambió y qué se dice (lógica pura; la usa Tocar.swift)
+
+/// Lo que la mano lee de un elemento, antes y después de tocar.
+struct Lectura: Equatable {
+    var existe = true
+    var rol: String? = nil
+    var etiqueta: String? = nil
+    var valor: String? = nil
+    var marco: CGRect? = nil
+    var habilitado: Bool? = nil
+    var foco: Bool? = nil
+    /// La página de su ventana (sitio + camino), si es un navegador.
+    var pagina: String? = nil
+    /// Dónde va la barra de desplazamiento (0…1), si tiene.
+    var desplazo: Double? = nil
+    var ident: String? = nil
+}
+
+enum Cambio: Equatable {
+    case nombre(String)
+    case valor(String, String)
+    case pagina
+    case desplazo
+    case lugar
+    case desaparecio
+
+    /// Lo que se VIO cambiar entre dos lecturas, o nil si nada. No se reintenta nunca: solo se vuelve a leer.
+    static func entre(_ a: Lectura, _ b: Lectura) -> Cambio? {
+        if a.existe && !b.existe { return .desaparecio }
+        if a.pagina != b.pagina { return .pagina }
+        if a.etiqueta != b.etiqueta, let n = b.etiqueta { return .nombre(n) }
+        if a.valor != b.valor { return .valor(a.valor ?? "", b.valor ?? "") }
+        if let x = a.desplazo, let y = b.desplazo, abs(x - y) > 0.0005 { return .desplazo }
+        if let x = a.marco, let y = b.marco, abs(x.minX - y.minX) > 2 || abs(x.minY - y.minY) > 2 { return .lugar }
+        // (que el elemento tome el foco al apretarlo NO cuenta: pasa siempre y no dice que algo se hizo)
+        return nil
+    }
+
+    var nombre: String {
+        switch self {
+        case .nombre: return "nombre"
+        case .valor: return "valor"
+        case .pagina: return "pagina"
+        case .desplazo: return "desplazo"
+        case .lugar: return "lugar"
+        case .desaparecio: return "desaparecio"
+        }
+    }
+}
+
+/// Lo que se le dice al socio (junto al monito o en el fantasma) y al agente: lo que PASÓ, no lo que se intentó.
+enum TextoToque {
+    static func nombre(_ d: Destino) -> String { Texto.limpio(d.etiqueta ?? "", tope: 60) ?? "" }
+
+    static func verbo(_ t: TipoAccion, _ p: PedidoAccion) -> String {
+        switch t {
+        case .presionar: return "apretar"
+        case .elegir: return "elegir"
+        case .escribir: return "escribir en"
+        case .ajustar: return p.hacia == "abajo" ? "bajar" : "subir"
+        case .desplazar: return p.hasta != nil ? "bajar hasta" : desplazar(p.hacia).infinitivo
+        default: return "hacer"
+        }
+    }
+
+    static func desplazar(_ hacia: String?) -> (infinitivo: String, hecho: String) {
+        switch hacia {
+        case "arriba": return ("subir", "Subí una pantalla")
+        case "inicio": return ("ir al inicio", "Fui al inicio")
+        case "final": return ("ir al final", "Fui al final")
+        default: return ("bajar", "Bajé una pantalla")
+        }
+    }
+
+    /// La etiqueta del cursor fantasma: «Voy a apretar: Reproducir (k)».
+    static func intencion(_ t: TipoAccion, _ d: Destino, pedido p: PedidoAccion) -> String {
+        if t == .desplazar { return "Voy a " + verbo(t, p) + (p.hasta.map { ": " + $0 } ?? "") }
+        return "Voy a \(verbo(t, p)): \(nombre(d))"
+    }
+
+    static func hecho(_ t: TipoAccion, _ d: Destino, pedido p: PedidoAccion, cambio: Cambio?) -> (socio: String, agente: String) {
+        let app = d.app.isEmpty ? "esa app" : d.app
+        let n = nombre(d)
+        let noRepitas = " No lo repitas: díselo al socio en una frase."
+        switch t {
+        case .desplazar:
+            if cambio == nil {
+                let s = "Intenté \(verbo(t, p)) en \(app); no vi que se moviera."
+                return (s, s + " (¿ya estaba ahí?)" + noRepitas)
+            }
+            let s = p.hasta.map { "Bajé hasta «\($0)» en \(app)." } ?? (desplazar(p.hacia).hecho + " en \(app).")
+            return (s, s)
+        case .escribir:
+            let rol = ArmarTarjeta.elemento(d)
+            if cambio == nil {
+                let s = "Lo escribí; no vi que cambiara nada."
+                return (s, s + " El campo no tomó el texto." + noRepitas)
+            }
+            let s = "Escribí «\(sinEnter(p.valor ?? "", rol: d.rol))» en \(rol) de \(app). No apreté Enter."
+            return (s, s)
+        case .ajustar:
+            if case .valor(let a, let b)? = cambio { let s = "Moví «\(n)» de \(a) a \(b) en \(app)."; return (s, s) }
+            let s = "Lo moví; no vi que cambiara nada."
+            return (s, s + noRepitas)
+        default:
+            let hice = t == .elegir ? "Elegí" : "Apreté"
+            guard let c = cambio else {
+                let s = t == .elegir ? "Lo elegí; no vi que cambiara nada." : "Lo apreté; no vi que cambiara nada."
+                return (s, s + noRepitas)
+            }
+            var s = "\(hice) «\(n)» en \(app)."
+            switch c {
+            case .nombre(let nuevo): s += " Ahora dice «\(Texto.limpio(nuevo, tope: 60) ?? "")»."
+            case .valor(let a, let b): s += a.isEmpty && b.isEmpty ? "" : " Cambió de «\(a)» a «\(b)»."
+            case .pagina: s += " La página cambió."
+            case .desaparecio: s += " El botón ya no está: algo cambió."
+            default: break
+            }
+            return (s, s)
+        }
+    }
+
+    /// MF-5 · el ensayo: lo que HABRÍA hecho (no se llamó a ninguna puerta). Palabras de la app; el texto a escribir, entero.
+    static func ensayo(_ t: TipoAccion, _ d: Destino, pedido p: PedidoAccion) -> String {
+        let n = nombre(d)
+        switch t {
+        case .escribir: return "En ensayo: habría escrito «\(sinEnter(p.valor ?? "", rol: d.rol))» en «\(n)» (sin Enter)."
+        case .desplazar:
+            if let h = p.hasta { return "En ensayo: habría bajado hasta «\(Texto.limpio(h, tope: 60) ?? "")»." }
+            switch p.hacia {
+            case "arriba": return "En ensayo: habría subido una pantalla."
+            case "inicio": return "En ensayo: habría ido al inicio."
+            case "final": return "En ensayo: habría ido al final."
+            default: return "En ensayo: habría bajado una pantalla."
+            }
+        case .ajustar: return "En ensayo: habría \(p.hacia == "abajo" ? "bajado" : "subido") «\(n)»."
+        case .elegir: return "En ensayo: habría elegido «\(n)»."
+        default: return "En ensayo: habría apretado «\(n)»."
+        }
+    }
+
+    /// Escribir nunca manda: en un campo de un renglón los saltos se vuelven espacios (en un área de texto se quedan).
+    static func sinEnter(_ v: String, rol: String?) -> String {
+        if rol == "AXTextArea" { return v }
+        let partes = v.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+            .split(separator: "\n", omittingEmptySubsequences: true).map { $0.trimmingCharacters(in: .whitespaces) }
+        return partes.filter { !$0.isEmpty }.joined(separator: " ")
+    }
+}
+
+/// La guardia del foco (delta 7): hasta una acción pura de accesibilidad puede activar sola a Safari o abrir un menú.
+/// Se anota la app de enfrente antes; si cambió, se regresa. Y el Compañero nunca queda al frente.
+/// El guardia del foco (delta 7; MF-3 de la revisión A2: UNO solo, para la mano y para el carril de los modos): hasta
+/// una acción pura de accesibilidad puede traer al frente a Safari o a un menú. Se anota tu app de enfrente JUSTO antes
+/// de la acción; si después es otra POR la acción (la app tocada, o Compañero), se devuelve. Si tú te fuiste a una
+/// tercera app, no se pelea contigo.
+enum GuardiaDeFoco {
+    static func devolver(antes: Int32, despues: Int32, nuestra: Int32, objetivo: Int32) -> Bool {
+        guard antes > 0, despues != antes else { return false }
+        return despues == objetivo || despues == nuestra
+    }
+}
+
+enum GuardiaFoco {
+    /// Los menús se abren fuera del hilo principal y con tope (la app puede quedarse esperando con el menú abierto).
+    static func esMenu(rol: String?) -> Bool {
+        ["AXMenuBarItem", "AXMenuItem", "AXMenuButton", "AXPopUpButton", "AXMenu"].contains(rol ?? "")
+    }
+    static let topeMenu: TimeInterval = 2.0
+}
+
+enum FaseToque: String {
+    case aPunto = "a_punto"
+    case hizo
+    case sinCambio = "sin_cambio"
+    case cancelo
+    case paro
+    /// MF-5 · en ensayo: todo igual (portero, ficha, relectura, fantasma, bitácora) menos la llamada de accesibilidad.
+    case ensayo
+}
+
+/// A2 · MF-6 · el cerco de la mano de tocar: cuándo existe y cómo se ve mientras existe.
+enum CercoMano {
+    enum Estado: String { case apagada, ensayo, prendida }
+
+    /// La mano existe SOLO si `--tocar` vino en la línea de comando de ESTE arranque (nunca de
+    /// MonitoEscritorio.opciones.json ni de ajustes.json: cualquier programa tuyo los puede escribir) y en una copia de
+    /// desarrollo (escritorio/firma_dev.py, que make-dist quita). Vale para ese arranque: no se queda pegada.
+    /// `--tocar ensayo`, o `--tocar` con `--actuar ensayo`: todo igual menos la llamada de accesibilidad (MF-5).
+    static func estado(lineaDeComando l: [String], desarrollo: Bool, actuarEnsayo: Bool) -> Estado {
+        guard desarrollo, let i = l.firstIndex(of: "--tocar") else { return .apagada }
+        if i + 1 < l.count, l[i + 1] == "ensayo" { return .ensayo }
+        return actuarEnsayo ? .ensayo : .prendida
+    }
+
+    /// Por qué está apagada aunque alguien la pidió (va a la bitácora al arrancar), o nil.
+    static func porQueNo(lineaDeComando l: [String], delArchivo: [String], desarrollo: Bool) -> String? {
+        if !l.contains("--tocar"), delArchivo.contains("--tocar") {
+            return "venía en MonitoEscritorio.opciones.json: se ignora (solo vale en la línea de comando de este arranque)"
+        }
+        if l.contains("--tocar"), !desarrollo { return "esta no es una copia de desarrollo: la mano de tocar todavía no se prende aquí" }
+        return nil
+    }
+
+    /// El renglón fijo de arriba del menú mientras existe (apagada: ninguno).
+    static func renglon(_ e: Estado) -> String? {
+        switch e {
+        case .apagada: return nil
+        case .ensayo: return "Mano de tocar: en ensayo (no toca nada) · hasta que cierres Compañero"
+        case .prendida: return "Mano de tocar: prendida (prueba) · hasta que cierres Compañero"
+        }
+    }
+
+    /// La marca junto a la carita de la barra de menú (se ve sin abrir nada).
+    static func marca(_ e: Estado) -> String {
+        switch e {
+        case .apagada: return ""
+        case .ensayo: return " ensayo"
+        case .prendida: return " mano"
+        }
+    }
+}
+
+/// Lo que la mano le cuenta a quien presenta (el cursor fantasma, el aviso «hice X»): CONTRATO_A2.md.
+struct EventoToque {
+    var id: String
+    var fase: FaseToque
+    var agente: String
+    var tipo: TipoAccion
+    var presentacion: Presentacion
+    var objetivo: Destino
+    var texto: String
+    var paso = 1
+    var de = 1
+    /// Si el elemento cambió de nombre: cómo se llama ahora («Pausa (k)»), suelto, para el resultado del fantasma.
+    var ahoraDice: String? = nil
+
+    func json() -> [String: Any] {
+        var o: [String: Any] = ["id": id, "fase": fase.rawValue, "agente": agente, "tipo": tipo.rawValue, "presentacion": presentacion.json(),
+                                "objetivo": PorteroJSON.objetivo(objetivo), "texto": texto, "paso": paso, "de": de]
+        if let x = ahoraDice { o["ahora_dice"] = x }
+        return o
+    }
+}
+
+/// El renglón de la bitácora de un toque (4.5): lo que se pidió y lo que PASÓ, con tu puntero y tu app de enfrente antes
+/// y después (la prueba de que no te los quitó).
+struct RegistroToque {
+    var autorizacion: String
+    var tipo: String
+    var objetivo: Destino
+    var presentacion: Presentacion
+    var puerta: String
+    var codigo: Int
+    var comprobado: Bool
+    var cambio: String?
+    var valorAntes: String?
+    var valorDespues: String?
+    var etiquetaDespues: String?
+    var punteroAntes: CGPoint
+    var punteroDespues: CGPoint
+    var frenteAntes: String
+    var frenteDespues: String
+    var focoRestaurado: Bool
+    var venia: Bool?
+    /// tocado · sin_cambio · cancelado · parado
+    var estado: String? = nil
+
+    var resultado: String { estado ?? (comprobado ? "tocado" : "sin_cambio") }
+
+    func json() -> [String: Any] {
+        var o: [String: Any] = ["tipo": tipo, "resultado": resultado, "autorizacion": autorizacion, "puerta": puerta, "codigo": codigo,
+                                "comprobado": comprobado, "modo": presentacion.modo.rawValue, "modo_quien": presentacion.quien,
+                                "modo_forzado": presentacion.forzadoPor, "detras": presentacion.detras,
+                                "elemento": PorteroJSON.objetivo(objetivo), "app": objetivo.app, "bundle": objetivo.bundle,
+                                "ventana": objetivo.ventana ?? "", "sitio": objetivo.sitio ?? "",
+                                "puntero_antes": [Int(punteroAntes.x.rounded()), Int(punteroAntes.y.rounded())],
+                                "puntero_despues": [Int(punteroDespues.x.rounded()), Int(punteroDespues.y.rounded())],
+                                "puntero_se_movio": abs(punteroAntes.x - punteroDespues.x) > 0.5 || abs(punteroAntes.y - punteroDespues.y) > 0.5,
+                                "frente_antes": frenteAntes, "frente_despues": frenteDespues, "frente_cambio": frenteAntes != frenteDespues,
+                                "foco_restaurado": focoRestaurado]
+        if let x = cambio { o["cambio"] = x }
+        if let x = valorAntes { o["valor_antes"] = BitacoraAcciones.corto(x) ?? "" }
+        if let x = valorDespues { o["valor_despues"] = BitacoraAcciones.corto(x) ?? "" }
+        if let x = etiquetaDespues { o["etiqueta_despues"] = x }
+        if let x = venia { o["venia"] = x }
+        if let h = objetivo.sitioVentana, h != objetivo.sitio { o["sitio_ventana"] = h }
+        return o
     }
 }
 
@@ -2956,7 +4022,28 @@ enum PorteroJSON {
         d.esCarpeta = (o["es_carpeta"] as? Bool) ?? false
         d.enFinder = (o["en_finder"] as? Bool) ?? false
         if let c = o["casa"] as? String { d.casa = c }
+        d.acciones = (o["acciones"] as? [Any])?.compactMap { $0 as? String }
+        d.habilitado = o["habilitado"] as? Bool
+        if let m = o["marco_ventana"] as? [NSNumber], m.count == 4 {
+            d.marcoVentana = CGRect(x: m[0].doubleValue, y: m[1].doubleValue, width: m[2].doubleValue, height: m[3].doubleValue)
+        }
+        d.urlMarco = o["url_marco"] as? String
+        d.fueraDePagina = (o["fuera_de_pagina"] as? Bool) ?? false
+        d.ident = o["ident"] as? String
         return d
+    }
+
+    /// A2 · el elemento según el sistema, para la ficha y los eventos de la mano (CONTRATO_A2.md).
+    static func objetivo(_ d: Destino) -> [String: Any] {
+        var o: [String: Any] = ["rol": d.rol ?? "", "rol_simple": Recorte.rolSimple(d.rol ?? "", subrol: d.subrol), "etiqueta": d.etiqueta ?? "",
+                                "app": d.app, "bundle": d.bundle, "pid": Int(d.pid), "ventana": d.ventana ?? "", "ventana_id": Int(d.ventanaId)]
+        if let v = d.valor { o["valor"] = BitacoraAcciones.corto(v) ?? "" }
+        if let h = d.sitio { o["sitio"] = h }
+        if let h = d.sitioVentana, h != d.sitio { o["sitio_ventana"] = h }
+        if let e = d.enlace { o["enlace"] = e }
+        if let m = d.marco { o["marco"] = [Int(m.minX.rounded()), Int(m.minY.rounded()), Int(m.width.rounded()), Int(m.height.rounded())] }
+        if let i = d.ident { o["ident"] = i }
+        return o
     }
 
     static func destinos(_ v: Any?) -> [Destino] { ((v as? [[String: Any]]) ?? []).map(destino) }

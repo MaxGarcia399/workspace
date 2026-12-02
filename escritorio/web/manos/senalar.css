@@ -56,7 +56,66 @@ html.wss-app,html.wss-app body{height:100%;margin:0;background:transparent;overf
 .wss-anillo.sale,.wss-etq.sale{animation:wss-sale .28s steps(5) forwards}
 @keyframes wss-sale{from{clip-path:inset(0 0 0 0);opacity:1}to{clip-path:inset(0 0 100% 0);opacity:0}}
 
+/* ===== el cursor fantasma (A2 · «Míralo»): SU cursor, nunca el tuyo. Flecha pixel del color del agente con orilla
+   oscura, su carita colgando y la etiqueta de lo que va a hacer. El vuelo va con curva suave; lo pixel (la estela, la
+   onda del toque, el parpadeo de la pausa) va en escalón. ===== */
+.wss-f{position:absolute;left:0;top:0;z-index:7;width:0;height:0;will-change:transform}
+.wss-f-punta{position:absolute;left:-1px;top:-1px;transform-origin:0 0;filter:drop-shadow(0 3px 0 rgba(0,0,0,.35)) drop-shadow(0 0 10px color-mix(in srgb,var(--c) 55%,transparent))}
+.wss-f-flecha{display:block}
+.wss-f-flecha .o{fill:#151518}
+.wss-f-flecha .c{fill:var(--c)}
+.wss-f-cara{position:absolute;left:15px;top:25px;line-height:0;transform-origin:50% 0;animation:wss-f-cuelga 1.8s ease-in-out infinite alternate}
+.wss-f-cara .mono{filter:drop-shadow(0 3px 5px rgba(0,0,0,.4))}
+@keyframes wss-f-cuelga{from{transform:rotate(-7deg)}to{transform:rotate(7deg)}}
+.wss-f.vuela .wss-f-cara{animation:none;transform:rotate(-14deg)}
+.wss-f-etq{position:absolute;left:46px;top:20px;display:block;max-width:330px;padding:6px 13px;border-radius:14px;background:var(--c);color:var(--acx);
+  font:650 13.5px/1.35 var(--sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 0 0 2px #151518,0 12px 28px rgba(0,0,0,.38)}
+.wss-f-etq.izq{left:auto;right:8px}
+.wss-f-etq.arriba{top:auto;bottom:10px}
+.wss-f-etq .q{font-weight:800}
+.wss-f-etq .v{font-weight:600}
+.wss-f-etq .o{font-weight:800}
+.wss-f-etq.rep{background:#1f1f23;color:#ececf1;box-shadow:0 0 0 2px var(--c),0 12px 28px rgba(0,0,0,.38)}
+.wss-f-etq.bien{background:#1f1f23;color:#7fd6ad;box-shadow:0 0 0 2px #3fbf7f,0 12px 28px rgba(0,0,0,.38)}
+.wss-f-etq.duda{background:#1f1f23;color:#f0bd62;box-shadow:0 0 0 2px #e7a43a,0 12px 28px rgba(0,0,0,.38)}
+.wss-f-etq.bien,.wss-f-etq.duda{width:max-content;white-space:normal;overflow:visible;text-overflow:clip}
+.wss-f-etq.pausa{background:#1f1f23;color:#ececf1;box-shadow:0 0 0 2px #e7a43a,0 12px 28px rgba(0,0,0,.38)}
+.wss-f.pausa .wss-f-punta{animation:wss-late 1s steps(2) infinite}
+.wss-anillo.fan{border-radius:8px}
+/* la onda del toque: un cuadro que crece en 5 escalones */
+.wss-f-onda{position:absolute;z-index:6;width:14px;height:14px;margin:-7px 0 0 -7px;border:3px solid var(--c);border-radius:2px;opacity:0;
+  animation:wss-f-onda .46s steps(5) forwards}
+@keyframes wss-f-onda{0%{opacity:.95;transform:scale(.5)}100%{opacity:0;transform:scale(3.4)}}
+
 @media (prefers-reduced-motion:reduce){
-  .wss-anillo,.wss-etq,.wss-esq{animation:none!important}
+  .wss-anillo,.wss-etq,.wss-esq,.wss-f-cara,.wss-f-onda,.wss-f.pausa .wss-f-punta{animation:none!important}
   .wss-anillo.sale,.wss-etq.sale{animation:none!important;opacity:0}
 }
+
+/* ===== los recorridos guiados (29-nov · diseño decidido, sección 7): las marcas de cada paso, ya acomodadas por la app
+   (LogicaRecorrido.swift · Acomodador). Del color del agente, con tamaños fijos: trazo de 2.5, número de 24 y punta de 8
+   (la del SVG). Solo se anima transform y opacity: lo que entra se aclara, lo que se mueve se recorre (su lugar va en
+   transform) y lo que sale se apaga. La flecha va abajo de todo; las etiquetas, arriba. ===== */
+.wsr{position:absolute;left:0;top:0;width:100%;height:100%;z-index:2;pointer-events:none}
+.wsr-flechas{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;z-index:0}
+.wsr-fl{opacity:0;transition:opacity .3s ease-out .1s}
+.wsr-fl.ve{opacity:.9}
+.wsr-mk,.wsr-num,.wsr-lbl{position:absolute;left:0;top:0;box-sizing:border-box;opacity:0;will-change:transform,opacity;
+  transition:opacity .22s ease-out,transform .32s cubic-bezier(.2,.8,.2,1)}
+.wsr-mk{z-index:1}
+.wsr-mk.ve{opacity:1}
+.wsr-mk.tenue.ve{opacity:.35}
+.wsr-mk.anillo{border-radius:9px;border:2.5px solid var(--c);box-shadow:0 0 0 5px color-mix(in srgb,var(--c) 20%,transparent)}
+.wsr-mk.area{border-radius:8px;border:2.5px dashed var(--c);background:color-mix(in srgb,var(--c) 10%,transparent)}
+.wsr-mk.circulo{border-radius:50%;border:2.5px solid var(--c)}
+.wsr-mk.subrayado{border-radius:2px;border-bottom:2.5px solid var(--c)}
+.wsr-num{z-index:2;width:24px;height:24px;border-radius:50%;background:var(--c);color:var(--acx);text-align:center;
+  font:800 12px/24px ui-rounded,"SF Pro Rounded",system-ui,sans-serif;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.wsr-num.ve{opacity:1}
+.wsr-num.tenue.ve{opacity:.4}
+.wsr-lbl{z-index:3;height:24px;padding:0 9px;border-radius:8px;background:#1b1c24;color:#ecebf3;
+  border:1px solid color-mix(in srgb,var(--c) 60%,transparent);font:600 12px/22px ui-rounded,"SF Pro Rounded",system-ui,sans-serif;
+  text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 6px 16px rgba(0,0,0,.45);transition-delay:.08s,0s}
+.wsr-lbl.ve{opacity:1}
+.wsr-mk.sale,.wsr-num.sale,.wsr-lbl.sale,.wsr-fl.sale{opacity:0}
+@media (prefers-reduced-motion:reduce){.wsr-mk,.wsr-num,.wsr-lbl,.wsr-fl{transition-duration:0s!important;transition-delay:0s!important}}

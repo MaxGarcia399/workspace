@@ -428,7 +428,7 @@ def cabecera(L, s, G, a):
     if s.get("hub_viejo"):
         der, col = D.HUB_VIEJO, ERR
     elif not s.get("conectado", True):
-        der, col = "sin conexión con la página", ERR
+        der, col = "sin conexión con el servidor local", ERR
     elif s.get("scroll"):
         der, col = "viendo lo de antes · AvPág baja", C["tx3"]
     elif s.get("pregunta") and not s.get("permiso"):
@@ -609,7 +609,7 @@ def conversacion(L, s, G, a):
     fin = len(lineas) - sc
     vis = lineas[max(0, fin - alto):fin]
     if not lineas:
-        for i, txt in enumerate(("Escríbele a %s." % a["n"], "Es la misma conversación que en el navegador.")):
+        for i, txt in enumerate(("Escríbele a %s." % a["n"], "Es su conversación directa.")):
             T.center(bx, bw, y0 + max(0, alto // 2 - 1) + i, corto(txt, cw - 2), C["tx3"])
     for i, ln in enumerate(vis):
         D._linea(T, bx + 1, y0 + i, ln, bx + 1 + cw)
@@ -864,7 +864,6 @@ def filas_menu(kind, s, w=200):
                           "der": corto(D.limpio(x.get("descripcion")), 30)})
         filas.append({"sep": True})
         filas.append({"rid": "sk:seccion", "segs": [("  Todas sus skills", C["tx2"], False)], "der": "→"})
-        filas.append({"rid": "sk:pagina", "segs": [("  En la página", C["tx2"], False)], "der": "↗"})
         titulo, tecla, ancho = "Skills de %s" % a["n"], "/", 58
     elif kind == "menu":
         for rid, lab, der in (("mn:agentes", "Agentes", ""), ("mn:motor", "Motor", ""),

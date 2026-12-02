@@ -58,6 +58,10 @@
 .wsm-ent-cambios .chip{padding:4px 10px;font-size:12px}
 .wsm-ent-cambios .wsm-in{flex:1;min-width:140px;margin:0}
 .wsm-ent-hace{padding:0 3px}
+.wsm-ent-hace .pide{margin:6px 0 2px;font-size:14px;line-height:1.45}
+.wsm-ent-hace .chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:6px}
+.wsm-ent-hace .chip{padding:6px 13px;font-size:13px}
+.wsm-ent-hace small.nota{font-size:11.5px;line-height:1.4;color:var(--tx3)}
 .wsm-ent-hace small,.wsm-enc .wsm-pasos small{display:block;margin-top:6px;font-size:12px;color:var(--tx2)}
 .wsm-encs .barras,.wsm-ent-hace .barras{display:flex;gap:4px}
 .wsm-encs .barras b,.wsm-ent-hace .barras b{flex:1;height:5px;border-radius:999px;background:color-mix(in srgb,var(--c) 20%,#2a2a30)}
@@ -73,7 +77,7 @@
 .wsm-enc .cab b{color:var(--tx);font-size:13px;font-weight:650}
 .wsm-enc.prop .cab b{color:var(--warn)}
 .wsm-enc .cab .ico{flex:none;fill:var(--warn);shape-rendering:crispEdges}
-.wsm-enc .cab .pt,.wsm-toque .pt,.wsm-grande .fila .pt{width:8px;height:8px;border-radius:50%;background:var(--c);flex:none}
+.wsm-enc .cab .pt,.wsm-toque .pt{width:8px;height:8px;border-radius:50%;background:var(--c);flex:none}
 .wsm-enc .cab .est{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wsm-enc .cab .wsm-cx{position:absolute;top:8px;right:8px}
 .wsm-enc .quien,.wsm-enc .titulo,.wsm-enc .pide,.wsm-enc .res{font-size:14px;line-height:1.45}
@@ -89,12 +93,9 @@
 .wsm-enc .nota{font-size:11.5px;line-height:1.4;color:var(--tx3)}
 
 /* ---------- el número del nido y el globito del toque ---------- */
-.wsm-insignia{position:absolute;top:8px;right:8px;z-index:4;min-width:20px;height:20px;padding:0 6px;border-radius:999px;display:grid;place-items:center;
-  background:var(--c);color:var(--acx);font:800 11.5px/1 var(--sans);box-shadow:0 0 0 3px var(--rail)}
-.wsm-insignia.entra{animation:wsm-pop .42s var(--rebote) both}
-.wsm-insignia.sale{animation:wsm-sale .2s var(--sale) forwards}
-.wsm-toque{position:absolute;right:124px;bottom:30px;z-index:6;pointer-events:auto;animation:wsm-pop .42s var(--rebote) both;transform-origin:100% 50%}
-.wsm-toque.sale{animation:wsm-sale .22s var(--sale) forwards;pointer-events:none}
+/* el globito crece desde su punta (la orilla que da al nido) y vuelve a ella; es chico: entra en 200 y sale en 140 */
+.wsm-toque{position:absolute;right:124px;bottom:30px;z-index:6;pointer-events:auto;animation:wsm-pop var(--wsm-entra-chica) var(--wsm-resorte) both;transform-origin:100% 50%}
+.wsm-toque.sale{animation:wsm-sale var(--wsm-sale-chica) var(--wsm-cae) forwards;pointer-events:none}
 .wsm-toque .in{display:flex;align-items:center;gap:10px;max-width:300px;padding:8px 8px 8px 13px;border-radius:999px;background:var(--card);
   border:1px solid color-mix(in srgb,var(--c) 45%,var(--line));box-shadow:0 2px 6px rgba(0,0,0,.26),0 6px 16px -8px rgba(0,0,0,.5),0 0 0 3px color-mix(in srgb,var(--c) 12%,transparent)}
 .wsm-toque .tx{min-width:0;line-height:1.25}
@@ -103,6 +104,8 @@
 .wsm-toque .chip{padding:5px 13px;font-size:12.5px}
 .wsm-toque .wsm-cx{margin-left:-4px}
 .wsm-toque .chips{display:flex;gap:6px;flex:none}
+/* un clic en el globito abre esa conversación (lo abres tú) */
+.wsm-toque .in.clic{cursor:pointer}
 /* el aviso tranquilo de actuar (A0) en el mismo globito: su texto se parte en renglones y sus botones van abajo */
 .wsm-toque .in.largo{flex-wrap:wrap;align-items:flex-start;gap:8px 10px;width:min(330px,calc(100vw - 150px));max-width:none;border-radius:18px;padding:10px 10px 10px 13px}
 .wsm-toque .in.largo .pt{margin-top:5px}
@@ -124,110 +127,148 @@
 .wsm .wsm-gr{right:38px;font-size:15px;line-height:1}
 .wsm-sigue{gap:4px}
 .wsm-hecho-t{display:block;margin-top:8px;font-size:12px;color:var(--ok)}
-.wsm-hecho-t.entra{animation:wsm-entra .26s var(--ease) both}
+.wsm-hecho-t.entra{animation:wsm-entra var(--wsm-entra-chica) var(--wsm-resorte) both}
 
-/* ---------- el chat grande (⤢): el MISMO chat, en grande (ronda 2, bloque G) ----------
-   tira de agentes · (encabezado, buscar, la plática y la caja de escribir de la burbuja) · «Te esperan» y «Entregas».
+/* ---------- el chat grande (⤢): el MISMO chat, en grande (ronda 3 · G1-b + G2-a, diseño decidido v1 del 28-nov) ----------
+   A la izquierda el riel de tus agentes (84 pt); al centro UNA fila arriba (su nombre, su motor, «Ir al minichat» y
+   «⋯ Más»), la plática en una columna de lectura de 680 px y la caja del mismo ancho; a la derecha la columna de lo
+   tuyo (290 px: «Te esperan», «En proceso» y «Entregas»), plegable con «›» y plegada sola si la ventana es angosta.
    Junto al nido (G-1: una app de antes, el boceto) es una caja angosta; en su propia ventana (G-2: html.wsm-ventana)
-   la llena y cambia de tamaño con ella. */
+   la llena y cambia de tamaño con ella. Se anima solo con transform y opacity; los colores cambian de golpe. */
 .wsm>.wsm-grande{flex:0 1 auto;min-height:0}
-.wsm-grande{position:relative;width:min(442px,calc(100vw - 28px));height:min(860px,calc(100vh - 170px));display:flex;
+.wsm-grande{--c:#b9a3ff;position:relative;width:min(442px,calc(100vw - 28px));height:min(860px,calc(100vh - 170px));display:flex;
   background:var(--card);border:1px solid var(--line);border-radius:20px;border-bottom-right-radius:8px;box-shadow:0 0 0 .5px rgba(0,0,0,.45),0 2px 6px rgba(0,0,0,.26),0 8px 18px -12px rgba(0,0,0,.55);
-  transform-origin:100% 100%;animation:wsm-pop .42s var(--rebote) both;overflow:hidden}
-.wsm-grande.sale{animation:wsm-sale .22s var(--sale) forwards;pointer-events:none}
-/* la tira: tus agentes, con su monito y su número si algo te espera */
-.wsm-grande .tira{flex:none;width:88px;display:flex;flex-direction:column;gap:5px;padding:12px 8px;background:var(--panel);border-right:1px solid var(--line);
-  overflow-y:auto;scrollbar-width:none}
-.wsm-grande .tira::-webkit-scrollbar{display:none}
-.wsm-grande.una .tira{display:none}
-.wsm .wsm-grande .tira .ag{position:relative;flex:none;display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 2px 8px;border-radius:14px;
-  font-size:12px;font-weight:650;color:var(--tx3);transition:background-color .15s,color .15s}
-.wsm .wsm-grande .tira .ag:hover{background:#222226;color:var(--tx)}
-.wsm .wsm-grande .tira .ag.on{background:var(--card2);color:var(--tx)}
-.wsm-grande .tira .ag span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wsm-grande .n{min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#b9a3ff;color:#16131f;font:700 11px/18px var(--sans);text-align:center;font-style:normal}
-.wsm-grande .tira .ag .n{position:absolute;top:3px;right:9px}
-/* el centro: su encabezado y, debajo, las piezas de la burbuja */
+  transform-origin:100% 100%;animation:wsm-pop var(--wsm-entra) var(--wsm-resorte) both;overflow:hidden}
+.wsm-grande.sale{animation:wsm-sale var(--wsm-sale) var(--wsm-cae) forwards;pointer-events:none}
+/* al cerrarse, la plática se va con ella: una copia quieta de su centro se queda adentro mientras se desvanece (las
+   piezas de verdad ya volvieron junto al nido, escondidas); antes el centro se vaciaba de golpe y salía el marco solo */
+.wsm-grande>.wsm-g-copia{position:absolute;pointer-events:none}
+/* el riel: cada agente con su monito de 40 pt y su nombre; el elegido con su color al 16 % y su borde al 45 % (un
+   fondo que aparece con opacity), y el puntito de su color si tiene algo nuevo */
+.wsm-grande .riel{flex:none;width:84px;display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 8px;border-right:1px solid #26262c;
+  overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
+.wsm-grande .riel::-webkit-scrollbar{display:none}
+.wsm-grande.una .riel{display:none}
+.wsm .wsm-grande .rag{position:relative;flex:none;width:68px;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 4px 6px;
+  border-radius:14px;font-size:12px;font-weight:600;color:var(--tx2)}
+.wsm .wsm-grande .rag::before{content:"";position:absolute;inset:0;border-radius:inherit;background:color-mix(in srgb,var(--c) 16%,transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c) 45%,transparent);opacity:0;transform:scale(.9);transition:opacity var(--wsm-entra-chica) var(--ease),transform var(--wsm-entra) var(--wsm-resorte);pointer-events:none}
+.wsm .wsm-grande .rag:hover::before{opacity:.4;transform:scale(.96)}
+.wsm .wsm-grande .rag.on::before{opacity:1;transform:none}
+.wsm .wsm-grande .rag.on{color:var(--tx)}
+.wsm .wsm-grande .rag:focus-visible{outline:2px solid color-mix(in srgb,var(--c) 70%,transparent);outline-offset:1px}
+.wsm-grande .rag .cara{position:relative;display:block;line-height:0}
+.wsm-grande .rag .nm{position:relative;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wsm-grande .rag .pt{position:absolute;top:6px;right:10px;width:9px;height:9px;border-radius:50%;background:var(--c);box-shadow:0 0 0 2px var(--card);
+  opacity:0;transform:scale(.3);transition:opacity var(--wsm-entra-chica) var(--ease),transform var(--wsm-entra-chica) var(--wsm-resorte);pointer-events:none}
+.wsm-grande .rag.hay .pt{opacity:1;transform:none}
+/* el centro: la fila de arriba, buscar, la plática y la caja de escribir */
 .wsm-grande .centro{position:relative;flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
-.wsm-grande .gcab{flex:none;display:flex;align-items:center;gap:4px;height:50px;padding:0 10px 0 18px}
-.wsm-grande .gcab .nom{font-size:15.5px;font-weight:650;white-space:nowrap}
-.wsm-grande .gcab .est{flex:0 1 auto;min-width:0;margin-left:6px;font-style:normal;font-size:12.5px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.wsm-grande .gcab .asa{flex:1 1 0;align-self:stretch;min-width:0}
-/* angosto (junto al nido): todo cabe en el encabezado, sus botones nunca se cortan */
-.wsm-grande.angosto .gcab{gap:2px;padding:0 6px 0 14px}
-.wsm .wsm-grande.angosto .gcab .gb{min-width:30px;padding:0 5px}
-.wsm .wsm-grande.angosto .gcab .gb.gmin{min-width:36px;padding:0 9px;margin-left:2px}
-.wsm .wsm-grande.angosto .gcol{padding:0 9px}
-.wsm .wsm-grande .gb{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:34px;height:34px;padding:0 8px;border-radius:10px;
-  color:var(--tx3);font-size:12px;font-weight:650;transition:background-color .12s,color .12s}
-.wsm .wsm-grande .gb:hover{background:#2a2a30;color:var(--tx)}
-/* dos controles distintos, con letrero: «⤡ Chico» (cambia de tamaño) y «─ Minimizar» (lo guarda TODO; el que más se usa:
-   relleno, al final, en la esquina) */
-.wsm .wsm-grande .gb.gchico{padding:0 11px;margin-left:4px}
-.wsm .wsm-grande .gb.gmin{min-width:42px;padding:0 13px;margin-left:4px;background:#2c2838;color:#d9ccff}
-.wsm .wsm-grande .gb.gmin:hover{background:#b9a3ff;color:#16131f}
+.wsm-grande .gcab{position:relative;flex:none;display:flex;align-items:center;gap:10px;height:52px;padding:0 14px 0 18px;border-bottom:1px solid #26262c}
+.wsm-grande .gcab .nom{flex:0 1 auto;min-width:0;font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wsm-grande .gcab .motor{flex:none;padding:3px 9px;border-radius:999px;background:var(--card2);font-size:12px;font-weight:500;color:var(--tx2);white-space:nowrap}
+.wsm-grande .gcab .est{flex:0 1 auto;min-width:0;font-style:normal;font-size:12.5px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wsm-grande .gcab .asa{flex:1 1 0;align-self:stretch;min-width:12px}
+.wsm .wsm-grande .gb{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:32px;height:32px;padding:0 11px;border-radius:9px;
+  background:var(--card2);border:1px solid var(--line);font-size:13px;font-weight:600;color:var(--tx)}
+.wsm .wsm-grande .gb:hover{background:#2e2e34}
+.wsm .wsm-grande .gb.gchico{padding:0 12px}
+.wsm .wsm-grande .gb.gmas{padding:0 12px 0 10px;gap:5px}
+.wsm .wsm-grande .gb.gmas .pts{color:var(--tx2);letter-spacing:.02em}
+.wsm .wsm-grande .gb.gmas[aria-expanded=true]{background:#2c2838;border-color:#3d3552;color:#d9ccff}
 .wsm .wsm-grande .gb.hecho{color:var(--ok)}
-.wsm .wsm-grande .gcol{flex:none;display:none;align-items:center;gap:6px;height:30px;padding:0 11px;border-radius:999px;background:#26262c;
-  font-size:12px;font-weight:650;color:var(--tx2)}
-.wsm .wsm-grande .gcol:hover{background:#303038;color:var(--tx)}
-.wsm-grande.angosto .gcol{display:inline-flex}
-.wsm-grande.angosto .gb span{display:none}
-.wsm .wsm-grande.angosto .gcab .gb.gmin .let{display:inline}      /* angosto: «Minimizar» conserva su letrero */
-.wsm .wsm-grande.angosto .gcab .gb.gchico{padding:0 5px;margin-left:0}
-.wsm-grande .gbusca{flex:none;display:flex;align-items:center;gap:2px;margin:0 14px 8px;padding:3px 4px 3px 13px;border-radius:12px;background:#18181b;border:1px solid #2b2b31}
+/* «Más»: un menú pegado a su botón (lo de siempre y lo de la ventana) */
+.wsm-grande .gmasn{position:absolute;z-index:6;top:48px;right:12px;width:min(290px,calc(100% - 20px));max-height:calc(100vh - 70px);overflow-y:auto;scrollbar-width:none;
+  display:flex;flex-direction:column;gap:2px;padding:5px;border-radius:12px;background:#18181b;border:1px solid #2c2c33;box-shadow:0 8px 18px -8px rgba(0,0,0,.55)}
+.wsm-grande .gmasn::-webkit-scrollbar{display:none}
+/* angosta: su estado se calla; muy angosta (junto al nido): el riel y la fila se aprietan, los botones nunca se cortan */
+.wsm-grande.angosto .gcab .est{display:none}
+.wsm-grande.estrecho .gcab{gap:6px;padding:0 10px 0 12px}
+.wsm-grande.estrecho .gcab .motor{display:none}
+.wsm-grande.estrecho .riel{width:62px;padding:10px 5px}
+.wsm .wsm-grande.estrecho .rag{width:52px;font-size:11px}
+.wsm-grande.estrecho .rag .cara{transform:scale(.8);margin:-4px 0}
+.wsm-grande .gbusca{flex:none;display:flex;align-items:center;gap:2px;width:min(680px,calc(100% - 48px));margin:10px auto 6px;padding:3px 4px 3px 13px;border-radius:12px;background:#18181b;border:1px solid #2b2b31;box-sizing:border-box}
 .wsm-grande .gbusca input{flex:1;min-width:0;height:30px;font:inherit;font-size:13.5px;color:var(--tx);background:none;border:0;outline:0;-webkit-user-select:text;user-select:text}
 .wsm-grande .gbusca input::placeholder{color:var(--tx3)}
 .wsm-grande .gbusca .cuenta{padding:0 6px;font-size:11.5px;color:var(--tx3);white-space:nowrap}
-.wsm .wsm-grande .gbusca .gb{min-width:28px;height:28px;padding:0 4px}
-/* las MISMAS piezas de la burbuja, sin su marco: llenan el centro */
+.wsm .wsm-grande .gbusca .gb{min-width:28px;height:28px;padding:0 4px;background:none;border:0;color:var(--tx2)}
+/* la plática y la caja de la burbuja, en grande: la plática se queda con la ventana, en una columna de lectura de
+   680 px al centro (se recorre desde cualquier parte); la caja de escribir, abajo, del mismo ancho */
 .wsm-grande .wsm-globo{flex:1 1 auto;min-height:0;width:auto;max-width:none;max-height:none;background:none;border:0;border-radius:0;box-shadow:none;
-  animation:none!important;padding:0 18px 2px;transform:none;overflow:visible}
-.wsm-grande .wsm-globo>.wsm-x,.wsm-grande .wsm-globo>.wsm-cab{display:none}
+  animation:none!important;padding:0 0 2px;transform:none;overflow:visible}
+.wsm-grande .wsm-globo>.wsm-x,.wsm-grande .wsm-globo>.wsm-cab,.wsm-grande .wsm-globo>.wsm-ags,.wsm-grande .wsm-globo>.wsm-masn{display:none}
+.wsm-grande .wsm-globo>:not(.wsm-conv-caja){width:min(680px,calc(100% - 48px));margin-left:auto;margin-right:auto;box-sizing:border-box}
 .wsm-grande .wsm-globo>.wsm-conv-caja{flex:1 1 auto;min-height:0}
-/* en una ventana muy ancha, la plática no se estira de lado a lado: una columna cómoda de leer, al centro */
-.wsm-grande .wsm-conv{flex:1 1 auto;padding:0 max(6px,calc((100% - 800px) / 2))}
-.wsm-grande .wsm-hilo{padding-top:10px}
+.wsm-grande .wsm-conv{flex:1 1 auto;padding:0 max(24px,calc((100% - 680px) / 2))}
+.wsm-grande .wsm-hilo{padding-top:16px}
 .wsm-grande .wsm-h-yo,.wsm-grande .wsm-tu{max-width:76%}
-.wsm-grande .wsm-barra{flex:none;width:auto;background:none;border:0;border-radius:0;box-shadow:none;animation:none!important;transform:none;padding:6px 14px 14px}
-.wsm-grande .wsm-barra .wsm-ags,.wsm-grande .wsm-barra .wsm-pie{display:none}
-.wsm-grande .wsm-caja{border-radius:18px;padding:9px 9px 9px 16px}
-/* la columna: lo que te espera, tus entregas y los encargos */
-.wsm-grande .col{flex:none;width:266px;display:flex;flex-direction:column;gap:16px;padding:16px 12px 10px;border-left:1px solid var(--line);overflow-y:auto;
-  scrollbar-width:none;overscroll-behavior:contain}
-.wsm-grande .col::-webkit-scrollbar{display:none}
-.wsm-grande.angosto .col{display:none}
-.wsm-grande.angosto.ver-col .col{display:flex;position:absolute;z-index:3;top:50px;right:0;bottom:0;left:88px;width:auto;border-left:0;background:var(--card)}
-.wsm-grande.angosto.una.ver-col .col{left:0}
-.wsm-grande .col .sec{display:flex;flex-direction:column;gap:7px}
-.wsm-grande .col .sec[hidden]{display:none}
-.wsm-grande .col .tit{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:650;color:var(--tx3)}
-.wsm-grande .col .tit:not(:first-child){margin-top:8px}
-.wsm-grande .col .fichas{display:flex;flex-direction:column;gap:7px}
-.wsm-grande .col .fichas:empty{display:none}
-.wsm-grande .espera{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 9px;padding:10px 12px 11px;border-radius:14px;background:#1d1d21;border:1px solid #2c2c33}
-.wsm-grande .espera.pide{border-color:color-mix(in srgb,#b9a3ff 45%,#2c2c33)}
-.wsm-grande .espera .pt{width:8px;height:8px;margin-top:6px;border-radius:50%;background:var(--c)}
-.wsm-grande .espera .tx b{display:block;font-size:13px;font-weight:650}
-.wsm-grande .espera .tx small{display:block;font-size:12px;color:var(--tx3);overflow:hidden;text-overflow:ellipsis}
-.wsm-grande .espera .chips{grid-column:2;display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
-.wsm-grande .espera .chip{padding:5px 14px;font-size:12.5px}
-.wsm-grande .wsm-vacio{font-size:12px;line-height:1.4;color:var(--tx3)}
-.wsm-grande .fila{display:flex;align-items:center;gap:9px;padding:8px;border-radius:12px;background:#1d1d21;border:1px solid #2a2a30}
-.wsm-grande .fila .wsm-ent-arr{flex:1;min-width:0;display:flex;align-items:center;gap:10px}
-.wsm-grande .fila .wsm-ent-mini.chica,.wsm-grande .fila .wsm-ent-mini{flex:none;width:44px;height:36px;border-radius:8px}
-.wsm-grande .fila .wsm-ent-mini .ext{position:static;font-size:9px;padding:2px 4px}
-.wsm-grande .fila .tx{flex:1;min-width:0}
-.wsm-grande .fila .tx b{display:block;font-size:13px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.wsm-grande .fila .tx small{display:block;font-size:11.5px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.wsm-grande .fila .chip{padding:5px 11px;font-size:12px;flex:none}
-/* en la columna (angosta): el nombre en su renglón y sus botones debajo */
-.wsm-grande .col .fila{flex-wrap:wrap}
-.wsm-grande .col .fila .wsm-ent-arr{flex:1 0 100%}
-.wsm-grande .col .fila .chip:first-of-type{margin-left:54px}
-.wsm-grande .col .fila.enc{flex-wrap:nowrap}
-.wsm-grande .col .fila.enc .chip:first-of-type{margin-left:0}
-.wsm-grande .fila.enc .pt{flex:none;width:8px;height:8px;border-radius:50%;background:var(--c)}
-.wsm-grande .pie{margin-top:auto;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding-top:9px;border-top:1px solid #26262c}
+.wsm-grande .wsm-barra{flex:none;width:auto;background:none;border:0;border-radius:0;box-shadow:none;animation:none!important;transform:none;
+  padding:6px max(24px,calc((100% - 680px) / 2)) 16px}
+.wsm-grande .wsm-barra .wsm-pie{display:none}
+.wsm-grande .wsm-caja{border-radius:14px;padding:9px}
+/* la columna de lo tuyo: siempre a la vista; «›» la pliega a una franja con «‹» y el número de lo que te espera */
+.wsm-grande .colder{position:relative;flex:none;width:290px;min-height:0;display:flex;flex-direction:column;border-left:1px solid #26262c;background:#1a1a1e}
+.wsm .wsm-grande .colder .plg{position:absolute;z-index:2;top:12px;left:10px;width:24px;height:24px;border-radius:7px;display:grid;place-items:center;
+  font-size:17px;line-height:1;color:var(--tx2)}
+.wsm .wsm-grande .colder .plg:hover{background:#26262c;color:var(--tx)}
+.wsm-grande .colder .plgn{position:absolute;top:44px;left:50%;min-width:18px;height:18px;padding:0 5px;margin-left:-9px;border-radius:999px;background:#ff8f86;
+  color:#2a0d0b;font:700 11px/18px var(--sans);text-align:center;font-style:normal;animation:wsm-entra var(--wsm-entra-chica) var(--wsm-resorte) both}
+.wsm-grande .colder .plgn:empty{display:none}
+.wsm-grande .colder .cont{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:9px;padding:42px 14px 14px;overflow-y:auto;overscroll-behavior:contain;
+  scrollbar-width:none;animation:wsm-col-entra var(--wsm-entra) var(--wsm-resorte) both}
+.wsm-grande .colder .cont::-webkit-scrollbar{display:none}
+@keyframes wsm-col-entra{from{opacity:0;transform:translateX(14px)}}
+.wsm-grande .colder.plegada{width:34px;cursor:pointer}
+.wsm .wsm-grande .colder.plegada .plg{left:5px}
+.wsm-grande .colder.plegada .cont{display:none}
+/* angosta y abierta: encima de la plática, debajo de la fila de arriba (la plática no se mueve: guarda el lugar de la franja) */
+.wsm-grande.angosto .colder:not(.plegada){position:absolute;z-index:5;top:52px;border-top:1px solid #26262c;right:0;bottom:0;box-shadow:-8px 0 18px -12px rgba(0,0,0,.75);animation:wsm-col-entra var(--wsm-entra) var(--wsm-resorte) both}
+.wsm-grande.angosto.col-abierta .centro{margin-right:35px}
+.wsm-grande .colder .sec{display:flex;flex-direction:column;gap:8px}
+.wsm-grande .colder .sec+.sec{margin-top:8px}
+.wsm-grande .colder .tit{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--tx2)}
+.wsm-grande .colder .tit .n{min-width:18px;height:18px;padding:0 6px;border-radius:999px;background:#ff8f86;color:#2a0d0b;font:700 11px/18px var(--sans);
+  letter-spacing:0;text-align:center}
+.wsm-grande .colder .tit .n:empty{display:none}
+.wsm-grande .colder .lista{position:relative;display:flex;flex-direction:column;gap:8px}
+.wsm-grande .colder .lista:empty{display:none}
+.wsm-grande .colder .fichas{display:flex;flex-direction:column;gap:7px}
+.wsm-grande .colder .fichas:empty{display:none}
+.wsm-grande .wsm-vacio{font-size:12.5px;line-height:1.4;color:var(--tx3)}
+.wsm-grande .colder .pie{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.wsm-grande .colder .pie:empty{display:none}
+/* un renglón: [su monito o su tipo] [qué es y su detalle, cortados con «…»] [su botón, que nunca se sale] */
+.wsm-grande .itm{--c:#b9a3ff;position:relative;display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 10px;
+  border-radius:12px;background:var(--card);border:1px solid var(--line);font-size:13px}
+.wsm-grande .itm .ic{display:grid;place-items:center;width:30px;height:30px;line-height:0;font-style:normal}
+.wsm-grande .itm .ic .pt{width:9px;height:9px;border-radius:50%;background:var(--c)}
+.wsm-grande .itm .tx{min-width:0}
+.wsm-grande .itm .tx b{display:block;font-size:13px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wsm-grande .itm .tx small{display:block;margin-top:1px;font-size:12px;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wsm-grande .itm .bts{display:flex;gap:6px;justify-content:flex-end}
+.wsm-grande .itm .bts:empty{display:none}
+.wsm .wsm-grande .itm .vbtn{flex:none;padding:4px 10px;border-radius:8px;background:var(--c);color:#17141f;font-size:12px;font-weight:700;white-space:nowrap}
+.wsm .wsm-grande .itm .vbtn:hover{opacity:.88}
+.wsm-grande .itm.pide{border-color:color-mix(in srgb,var(--c) 45%,var(--line))}
+.wsm-grande .itm.proc{border-color:color-mix(in srgb,var(--c) 50%,transparent);cursor:pointer}
+.wsm-grande .itm.proc.mal{border-color:color-mix(in srgb,var(--bad) 45%,var(--line))}
+/* su avance: una barra de su color que se llena con transform (sin pasos, una rayita que va y viene) */
+.wsm-grande .barp{grid-column:1/-1;position:relative;height:5px;border-radius:3px;background:#ffffff14;overflow:hidden}
+.wsm-grande .barp[hidden]{display:none}
+.wsm-grande .barp i{position:absolute;inset:0;border-radius:3px;overflow:hidden;background:linear-gradient(90deg,var(--c),color-mix(in srgb,var(--c) 45%,#fff));
+  transform:translateX(calc((var(--p,0) - 1) * 100%));transition:transform .6s var(--ease)}
+.wsm-grande .barp i::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.38),transparent);
+  transform:translateX(-100%);animation:wsm-barp 1.6s linear infinite}
+.wsm-grande .barp.sin i{right:auto;width:38%;transform:none;animation:wsm-barp-sin 1.5s var(--ease) infinite}
+.wsm-grande .barp.sin i::after{display:none}
+@keyframes wsm-barp{to{transform:translateX(100%)}}
+@keyframes wsm-barp-sin{from{transform:translateX(-105%)}to{transform:translateX(270%)}}
+/* una entrega: su tipo (XLSX, DOCX…) en su color, y su nombre; de ahí se toma para arrastrarla a otra app */
+.wsm-grande .itm.ent{grid-template-columns:minmax(0,1fr) auto}
+.wsm-grande .itm.ent .wsm-ent-arr{display:grid;grid-template-columns:30px minmax(0,1fr);gap:8px;align-items:center;min-width:0}
+.wsm-grande .itm .ext{width:30px;padding:4px 0;border-radius:6px;background:color-mix(in srgb,var(--e,#6b6b78) 45%,#141417);
+  color:color-mix(in srgb,var(--e,#6b6b78) 22%,#fff);font:700 9.5px/1.2 ui-monospace,Menlo,monospace;letter-spacing:-.02em;text-align:center}
 /* soltar un archivo en la ventana: toda la plática lo recibe */
 .wsm.soltar .wsm-grande .centro::after{content:"Suéltalo aquí: va con tu siguiente mensaje";position:absolute;inset:8px;z-index:4;display:grid;place-items:center;
   border-radius:16px;border:2px dashed #b9a3ff;background:color-mix(in srgb,#b9a3ff 10%,rgba(32,32,36,.9));font-size:14px;font-weight:650;color:var(--tx);pointer-events:none}
@@ -243,7 +284,9 @@ html.wsm-ventana .wsm-grande{width:100%;height:100%;border:0;border-radius:0;box
 html.wsm-ventana .wsm-grande .gcab .asa{cursor:grab}
 
 @media (prefers-reduced-motion:reduce){
-  .wsm-grande,.wsm-grande.sale,.wsm-toque,.wsm-toque.sale,.wsm-insignia.entra,.wsm-insignia.sale,.wsm-hecho-t.entra,.wsm-encs .barras b.a,.wsm-ent-hace .barras b.a{animation:none!important}
+  .wsm-grande,.wsm-grande.sale,.wsm-toque,.wsm-toque.sale,.wsm-hecho-t.entra,.wsm-encs .barras b.a,.wsm-ent-hace .barras b.a{animation:none!important}
+  .wsm-grande .colder .cont,.wsm-grande.angosto .colder,.wsm-grande .colder .plgn,.wsm-grande .barp i,.wsm-grande .barp i::after{animation:none!important}
+  .wsm .wsm-grande .rag::before,.wsm-grande .rag .pt,.wsm-grande .barp i{transition:none!important}
 }
 
 /* ---------- que quepa: con una entrega, la burbuja crece un poco y, si aun así no cabe, se recorre entera ----------
@@ -260,10 +303,10 @@ html.wsm-ventana .wsm-grande .gcab .asa{cursor:grab}
 .wsm-enc.prop .filas .v{min-width:0}
 .wsm-enc.prop .filas .v b,.wsm-enc.prop .filas .v small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wsm-enc.prop .nota{font-size:11px}
-/* mientras te propone un encargo, «Copiar» y «Seguir en la página» no vienen al caso */
+/* mientras te propone un encargo, «Copiar» no viene al caso */
 .wsm-globo.con-prop>.wsm-sigue{display:none}
 /* salir en su lugar (lo quita `salir` de la burbuja): las piezas de E1 también se desvanecen, no desaparecen */
-.wsm-enc.sale,.wsm-hecho-t.sale{animation:wsm-sale .2s var(--sale) forwards;pointer-events:none}
+.wsm-enc.sale,.wsm-hecho-t.sale{animation:wsm-sale var(--wsm-sale-chica) var(--wsm-cae) forwards;pointer-events:none}
 .wsm-ent .wsm-fantasma,.wsm-encs .wsm-fantasma,.wsm-grande .wsm-fantasma,.wsm-toque .wsm-fantasma{position:absolute!important}
 .wsm-ent-mini .wsm-cruce{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 0;pointer-events:none}
 @media (prefers-reduced-motion:reduce){.wsm-enc.sale,.wsm-hecho-t.sale{animation:none!important}}
@@ -277,3 +320,40 @@ html.wsm-ventana .wsm-grande .gcab .asa{cursor:grab}
 .wsm-nivel .casilla::before{content:'\2610\00a0'}
 .wsm-nivel .casilla.on::before{content:'\2611\00a0'}
 .wsm-enc .pedido-ed{width:100%;box-sizing:border-box;resize:vertical;min-height:52px;border-radius:9px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:var(--tx);font:inherit;font-size:12.5px;padding:6px 8px;margin:4px 0}
+
+/* ---------- plan v2 · front U: el minichat vertical (chico, abierto) y su «⋯ Más» ----------
+   La burbuja y la barra son UNA tarjeta: arriba «Compañero» con su «⋯», «⤢» y «×»; la fila de tus agentes (se recorre
+   de lado; el puntito dice que alguien tiene algo nuevo); la plática; y la caja de escribir. Cerrado, la burbuja vuelve
+   a ser el globito de siempre (la fila de agentes no sale). */
+.wsm .wsm-masb{right:67px;font-size:15px;line-height:1;letter-spacing:.04em}
+.wsm-cab{padding-right:94px}
+.wsm-cab .compa{font-size:13.5px}
+.wsm-cab .conv{display:inline-flex;align-items:center;gap:6px;min-width:0;color:var(--tx2);font-weight:600}
+.wsm-cab .conv span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wsm-masn{display:flex;flex-direction:column;gap:2px;margin:6px 0 4px;padding:5px;border-radius:12px;background:#18181b;border:1px solid #2c2c33}
+.wsm .wsm-masn .wsm-item.volver span,.wsm .gmasn .wsm-item.volver span{color:var(--tx2)}
+.wsm .wsm-item.con-sub span::after{content:"  ›";color:var(--tx3)}
+.wsm .wsm-item[aria-checked=true] span::before{content:"✓ ";color:var(--ok)}
+.wsm .wsm-item:disabled{opacity:.5;cursor:default}
+.wsm .wsm-item:disabled:hover{background:none}
+.wsm:not(.mini)>.wsm-globo>.wsm-ags{display:none}
+.wsm-globo>.wsm-ags{padding:6px 0 6px;margin:0 -4px}
+.wsm-ag{position:relative}
+.wsm-ag .dot{position:absolute;top:5px;right:5px;width:7px;height:7px;border-radius:50%;background:#bdcbff;box-shadow:0 0 0 2px var(--card)}
+.wsm-ag.on .dot{display:none}
+.wsm.mini>.wsm-globo,.wsm.mini>.wsm-barra{width:min(392px,calc(100vw - 28px))}
+.wsm.mini>.wsm-globo{border-radius:20px 20px 0 0;border-bottom:0;box-shadow:0 0 0 .5px rgba(0,0,0,.45),0 -2px 6px rgba(0,0,0,.18);min-height:180px;
+  max-height:min(78vh,700px)}
+/* 1-dic · el minichat alargado (el dueño): más alto, con el ancho de siempre. Con plática, un alto mínimo (que deja
+   lugar a la caja y al nido en una pantalla chica) y los mensajes pegados abajo, como un chat: la plática se queda con
+   lo que sobra y un relleno que crece la empuja abajo (con justify-content lo de arriba ya no se podría recorrer) */
+.wsm.mini>.wsm-globo.con-platica{min-height:min(400px,calc(100vh - 280px))}
+.wsm.mini>.wsm-globo.con-platica>.wsm-conv-caja{flex-grow:1}
+.wsm.mini>.wsm-globo.con-platica .wsm-conv{flex-grow:1}
+.wsm.mini>.wsm-globo.con-platica .wsm-conv::before{content:"";flex:1 0 0}
+.wsm.mini>.wsm-barra{margin-top:-12px;border-radius:0 0 22px 22px;border-top:1px solid #26262c;background:var(--card);box-shadow:0 0 0 .5px rgba(0,0,0,.45),0 8px 18px -12px rgba(0,0,0,.55)}
+.wsm.mini.izq>.wsm-globo{border-radius:20px 20px 0 0}
+/* el nido arriba (abre hacia abajo): la caja sigue debajo de la plática */
+.wsm.arriba.mini>.wsm-barra{order:-1;margin-top:-12px;margin-bottom:0;z-index:1}
+.wsm-erro{color:#f2a39a}
+.wsm-archivo{display:none}

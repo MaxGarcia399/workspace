@@ -13,15 +13,17 @@ propio y nada de contestar por ti: un permiso del motor sale como tarjeta y solo
 
 Modo escritorio (F0.5, D1-a): el monito y `ws` hablan en la conversación del ESCRITORIO de cada agente (`canal`
 «escritorio» en /api/v2), aparte de la de la página y del hub. Lo que tenías enfrente al abrir la barra (`contexto`:
-app, ventana, url, selección) viaja con tu mensaje y se quita con la ✕ del chip (D3-a). «Seguir en la página» lleva el
-hilo a la página y la abre en ese agente; los archivos que enseña se abren por /api/front/abrir (nada de shell desde
-la página del monito).
+app, ventana, url, selección) viaja con tu mensaje y se quita con la ✕ del chip (D3-a). Plan v3: el Compañero es un
+sistema de conversaciones aparte (su plática y su conversación de trabajo, `escritorio-trabajo`): nada suyo entra a la
+del CLI («Seguir en la página» se quitó). Los archivos que enseña se abren por /api/front/abrir (nada de shell desde
+la página del monito). Las ops del puente (y su origen, `origen_conv`) están en CONTRATO_PUENTE.md.
 E1 (entregas en la burbuja): la tarjeta de cada entrega pide su ruta real a la página (/api/v2/entrega: solo dentro de
 su cerebro; la app hace la miniatura, la Vista rápida, copiar y arrastrar con ella); los encargos (lo largo, en su
 conversación de trabajo) salen de la foto de cada agente y se avisan aunque no sea el elegido (el monito te toca).
 Stdlib."""
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -81,6 +83,9 @@ BOTONES = {
 ACCIONES_BOTON = ("monito", "entregable", "pasar", "panel")
 #: Lo que la burbuja enseña de la conversación del monito en el panel grande (los últimos turnos).
 HISTORIAL_MAX = 40
+#: 1-dic · el id de un mensaje tuyo (lo pone la burbuja: `cid`; viaja tal cual a la página local como su envio_id).
+#: Solo letras, números, - y _; si no, el puente pone uno suyo.
+CID_RE = re.compile(r"[A-Za-z0-9_-]{4,64}")
 
 
 # ── dejar rastro (ronda 2 · E14) y la versión de la app (E7) ─────────────────────
@@ -164,7 +169,10 @@ def comparar_version(estado=None):
         bundle = str(d.get("bundle") or "")
         if bundle not in nombres:
             return out
-        fuentes = A.huella_fuentes(A.PAQUETE, A.info_plist(bundle, nombres[bundle]))
+        plist = A.info_plist(bundle, nombres[bundle])
+        fuentes = A.huella_fuentes(A.PAQUETE, plist)
+        if huella != fuentes and huella == A.huella_fuentes(A.PAQUETE, plist, pantalla=True):
+            fuentes = huella                    # la de probar_rama.py --pantalla: las mismas fuentes, con su bandera
         return {"al_dia": huella == fuentes, "app": huella, "fuentes": fuentes}
     except Exception:
         return out
@@ -399,8 +407,46 @@ def guardar_elegido(agente, ruta=None):
 
 
 def _nivel_de(op):
-    """Fable v2: lo que el socio marcó en la tarjeta de un encargo (su nivel), solo como sí/no y solo si lo marcó."""
-    return {k: True for k in ("comandos", "internet", "como_pagina") if op.get(k) is True}
+    """Fable v2: lo que el socio marcó en la tarjeta de un encargo (su nivel), solo como sí/no. Greptile 4.4 (2-dic):
+    también el «no» de lo que dejó sin marcar (antes se quitaba y, con una base, la página heredaba esos permisos del
+    encargo anterior). Lo que no es un sí/no de verdad no viaja."""
+    return {k: op[k] for k in ("comandos", "internet", "como_pagina") if isinstance(op.get(k), bool)}
+
+
+#: C1 · los canales de un origen (pagina_v2.CANAL): la plática del Compañero, su trabajo y, en una tarjeta de antes de
+#: esta versión, la del CLI (la página la toma como «de antes»: nada del Compañero entra ahí).
+CANALES_ORIGEN = ("escritorio", "escritorio-trabajo", "navegador")
+#: C1 · lo que se le dice al socio si una op llega sin su origen (no se mandó nada; la UI conserva su texto).
+SIN_ORIGEN = "No sé de qué conversación es esto (le falta su origen): no lo mandé. Inténtalo otra vez desde su tarjeta."
+
+
+def origen_de_op(op):
+    """C1 · el `origen_conv` que trae una op de la UI ({canal, agente, conv}), limpio, o None si no trae uno con forma.
+    El puente no lo inventa: lo pone la tarjeta (o la conversación) de donde salió."""
+    o = op.get("origen_conv") if isinstance(op, dict) else None
+    if not isinstance(o, dict):
+        return None
+    canal, ag, conv = o.get("canal"), o.get("agente"), o.get("conv", "")
+    if canal not in CANALES_ORIGEN or not isinstance(ag, str) or not ag or len(ag) > 80 \
+            or not isinstance(conv, str) or len(conv) > 80:
+        return None
+    return {"canal": canal, "agente": ag, "conv": conv}
+
+
+def sin_origen_de(e):
+    """¿El servidor contestó 409 sin_origen? (C1)"""
+    return isinstance(getattr(e, "datos", None), dict) and e.datos.get("error") == "sin_origen"
+
+
+def codigo_de(e):
+    """El código estable de un error de la página para la UI (CONTRATO_PUENTE.md): «sin_origen» (C1: nada salió),
+    «trabajando» (409 de SU conversación, por canal) o '' (otro: la UI dice su `texto`)."""
+    if sin_origen_de(e):
+        return "sin_origen"
+    d = getattr(e, "datos", None)
+    if getattr(e, "status", None) == 409 and isinstance(d, dict) and d.get("clave") == "localhost.err.trabajando":
+        return "trabajando"
+    return ""
 
 
 def texto_limpio(s):
@@ -504,7 +550,7 @@ def evento_pregunta(aid, q):
 
 #: E1 · lo que la burbuja le pide al puente de entregas y encargos (cada uno, Puente._op_<nombre>).
 OPS_ENTREGAS = ("entrega", "encargar", "encargo", "encargo_permiso", "encargo_responder", "pasar", "historial",
-                "entregas", "ver_pagina", "botones", "botones_editar")
+                "entregas", "botones", "botones_editar", "motor")
 #: E1 · «Hazme un entregable ▾» (los mismos de encargos.PLANTILLAS, en su orden).
 PLANTILLAS = [{"id": "resumen", "t": "Resumen ejecutivo", "d": "Word · 1 página"},
               {"id": "presentacion", "t": "Presentación", "d": "PowerPoint · 5 láminas"},
@@ -519,14 +565,32 @@ def evento_encargo(aid, e, motor=""):
     x = {k: e.get(k) for k in ("id", "titulo", "pedido", "plantilla", "estado", "base", "destino", "carpeta", "de",
                                "creado", "terminado", "visto", "resumen", "error") if e.get(k) not in (None, "")}
     x["visto"] = bool(e.get("visto"))
+    o = origen_de_op(e)                  # C1: su origen viaja con su tarjeta (de la foto de la página)
+    if o:
+        x["origen_conv"] = o
+        if (e.get("origen_conv") or {}).get("heredado") is True:
+            x["origen_conv"]["heredado"] = True
     if isinstance(e.get("pasos"), dict):
         x["pasos"] = e["pasos"]
+    v = e.get("vivo")
+    if isinstance(v, dict) and isinstance(v.get("desde"), (int, float)) and not isinstance(v.get("desde"), bool):
+        # 2 · lo que se sabe de uno que trabaja sin contar sus pasos (desde cuándo, qué usa, qué va escribiendo)
+        x["vivo"] = {"desde": float(v["desde"])}
+        if isinstance(v.get("hace"), str) and v["hace"].strip():
+            x["vivo"]["hace"] = texto_limpio(v["hace"]).replace("\n", " ")[:120]
+        esc = [texto_limpio(n).replace("\n", " ")[:80] for n in (v.get("escritos") or []) if isinstance(n, str) and n.strip()]
+        if esc:
+            x["vivo"]["escritos"] = esc[:3]
     x["archivos"] = [{"ruta": str(a.get("ruta") or "")[:1000], "titulo": str(a.get("titulo") or "")[:120]}
                      for a in (e.get("archivos") or []) if isinstance(a, dict) and a.get("ruta")][:6]
     if isinstance(e.get("permiso"), dict):
         x["permiso"] = evento_permiso(aid, e["permiso"], motor)
         if e["permiso"].get("leyo"):
             x["permiso"]["leyo_archivo"] = texto_limpio(str(e["permiso"]["leyo"]))[:120]
+        if e["permiso"].get("extra") in ("comandos", "internet"):
+            # 1-dic: pide algo que el socio no marcó en el encargo: solo esta vez o no (sin «Siempre»)
+            x["permiso"]["extra"] = e["permiso"]["extra"]
+            x["permiso"]["opciones"] = [o for o in x["permiso"].get("opciones") or [] if o in ("permitir", "negar")]
     if isinstance(e.get("pregunta"), dict):
         x["pregunta"] = evento_pregunta(aid, e["pregunta"])
     return x
@@ -553,12 +617,6 @@ def contexto_limpio(c):
         return None
     out = {k: str(c[k])[:4000] for k in CONTEXTO_CAMPOS if isinstance(c.get(k), str) and c[k].strip()}
     return out if out.get("app") else None
-
-
-def enlace_pagina(srv, agente=""):
-    """El link de la página local con su llave (la pone en la cookie y entra) y, detrás de #, el agente que abre."""
-    url = "http://127.0.0.1:%d/?k=%s" % (int(srv.puerto), srv.llave)
-    return url + ("#a=" + agente if agente else "")
 
 
 def abrir_en_el_navegador(url):
@@ -613,16 +671,104 @@ def nota_de(x):
     return ""
 
 
+def hora_de(x):
+    """La hora de un turno (s, con un decimal) o 0: `t` si la trae; si no, su `ts` (ISO, UTC con Z), que es lo que manda
+    /api/v2/conversacion. 1-dic: sin ella, lo de antes salía sin su día y un «Hoy» se metía entre dos mensajes iguales
+    (parecía uno repetido)."""
+    try:
+        if float(x.get("t") or 0) > 0:
+            return round(float(x["t"]), 1)
+    except (TypeError, ValueError):
+        pass
+    ts = x.get("ts")
+    if isinstance(ts, str) and ts:
+        try:
+            import datetime as _dt
+            return round(_dt.datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp(), 1)
+        except ValueError:
+            return 0
+    return 0
+
+
+def cid_de(op):
+    """El id con que la burbuja mandó un mensaje (op «mandar»/«responder»), o "" si no trae uno que sirva."""
+    c = op.get("cid") if isinstance(op, dict) else None
+    return c if isinstance(c, str) and CID_RE.fullmatch(c) else ""
+
+
+def por_mensaje(envios, turnos):
+    """1-dic · los turnos nuevos de su conversación, repartidos por mensaje tuyo: cada «yo» abre un grupo y lo del agente
+    que sigue es su respuesta. `envios`: lo que mandó este puente y espera respuesta ([{"cid", "envio"}], en orden;
+    `envio` es el envio_id con que lo guarda la página local, "" si lo pone ella: una respuesta a su pregunta).
+    → (grupos, asignados): grupos = [{"yo", "ag", "fin"}] (`fin`: el índice, en `turnos`, de lo primero que ya no es
+    suyo) y asignados = {índice del envío: índice del grupo}. Se empata por el envio_id; lo que no lo trae, por orden.
+    Lo del agente antes del primer «yo» no es de ninguno (es de un turno que ya se dijo)."""
+    grupos = []
+    for j, x in enumerate(turnos or []):
+        rol = x.get("rol") if isinstance(x, dict) else None
+        if rol == "yo":
+            grupos.append({"yo": x, "ag": [], "fin": j + 1})
+        elif grupos:
+            if rol == "agente":
+                grupos[-1]["ag"].append(x)
+            grupos[-1]["fin"] = j + 1
+    usados, asig = set(), {}
+    for k, e in enumerate(envios):
+        if e.get("envio"):
+            n = next((n for n, g in enumerate(grupos) if n not in usados and g["yo"].get("envio_id") == e["envio"]), None)
+            if n is not None:
+                asig[k] = n
+                usados.add(n)
+    con_ids = any(g["yo"].get("envio_id") for g in grupos)
+    k = 0
+    while k < len(envios):
+        if k in asig:
+            k += 1
+            continue
+        m = k
+        while m < len(envios) and m not in asig:
+            m += 1
+        # los que no traen su id (o una página local de antes), por orden entre los ya empatados y alineados al final:
+        # si uno de antes no llegó a guardarse, el que falta es el de antes, nunca el último
+        lo = 1 + max([asig[j] for j in range(k) if j in asig] or [-1])
+        hi = min([asig[j] for j in range(m, len(envios)) if j in asig] or [len(grupos)])
+        libres = [n for n in range(lo, hi) if n not in usados]
+        cuales = [j for j in range(k, m) if not (envios[j].get("envio") and con_ids)]   # (los de id: siguen en fila)
+        for j, n in zip(reversed(cuales), reversed(libres)):
+            asig[j] = n
+            usados.add(n)
+        k = m
+    return grupos, asig
+
+
 #: Lo que el monito dice cuando algo no salió, en simple (el error de la página va detrás, si ayuda).
 NO_ABRIO = "No pude abrir ese archivo: ya no está en su carpeta, o se movió."
-NO_SIGUIO = "No pude pasar la plática a la página. Inténtalo otra vez en un momento."
 NO_SUBIO = "No pude subir «%s»: %s"
+
+
+# ── la pizarra (P3-c): el modo de Workspace, para que la pizarra del Compañero lo siga ──────────────────────────────
+def modo_tema():
+    """«claro», «oscuro» o «sistema»: el modo de Workspace, por el fondo del tema que pinta el hub (tuitheme y
+    theme._is_light, la misma regla de los motores). Sin fondo propio (dentro de herdr, que sigue su propio tema, o una
+    terminal sin color) o sin poder saberlo: «sistema» (la pizarra sigue el claro u oscuro de la Mac). Nunca levanta."""
+    try:
+        import re
+        import theme
+        import tuitheme
+        osc = getattr(tuitheme.palette(), "OSC", None)
+        bg = osc.get("bg") if isinstance(osc, dict) else None
+        if isinstance(bg, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", bg):
+            return "claro" if theme._is_light(bg) else "oscuro"
+    except Exception:
+        pass
+    return "sistema"
 
 
 class Puente:
     """De la página al monito y del monito a la página. `emitir(evento)` recibe cada evento (un dict con "t").
     `recordar(agente)`: dónde se guarda el agente elegido (None: no se guarda). `canal`: la conversación (la del
-    escritorio). `abrir_url(url)`: cómo se abre la página («Seguir en la página»)."""
+    escritorio). `abrir_url(url)`: ya no se usa (plan v3: «Seguir en la página» y «Ver en la página» se quitaron; el
+    Compañero no abre la página); se acepta para quien lo pase."""
 
     def __init__(self, srv, emitir, recordar=None, reloj=time.time, canal=CANAL, abrir_url=abrir_en_el_navegador,
                  abrir_archivo=abrir_en_su_editor):
@@ -640,6 +786,7 @@ class Puente:
         self.decididos = {}          # agente → {id: decisión}
         #: E7: ya se le dijo que la app abierta es la de antes (una vez) y cuándo se comparó por última vez.
         self.version_dicha, self.revisado = False, 0.0
+        self.tema_dicho = None       # el modo de Workspace que ya se le dijo a la app (la pizarra lo sigue)
 
     # — arrancar y elegir —
     def arrancar(self, elegido=""):
@@ -652,6 +799,7 @@ class Puente:
         self.emitir({"t": "agentes", "agentes": self.lista, "elegido": self.elegido, "entregables": entregables()})
         if self.canal == CANAL:
             self.emitir({"t": "botones", "botones": leer_botones(), "plantillas": PLANTILLAS})
+            self._tema()
             if self.elegido:
                 self._op_historial(self.elegido, {})       # la plática de antes: la burbuja sabe en qué hilo estás
             self._revisar_version()
@@ -686,11 +834,17 @@ class Puente:
             x = per.get(a["id"]) or {}
             if x.get("nivel"):
                 a["nivel"] = str(x["nivel"])
-            # Fable v2: quién lo lee y si Workspace acota sus encargos (la tarjeta lo dice con datos de Workspace)
-            if x.get("motor_nombre"):
-                a["motor_nombre"] = str(x["motor_nombre"])[:60]
-            if "encargo_acotado" in x:
-                a["encargo_acotado"] = bool(x["encargo_acotado"])
+            # Fable v2: quién lo lee y si Workspace acota sus encargos (la tarjeta lo dice con datos de Workspace).
+            # C2: sus encargos corren con el motor del Compañero (si la página lo dice; si no, el de antes)
+            nombre = x.get("motor_escritorio_nombre") or x.get("motor_nombre")
+            if nombre:
+                a["motor_nombre"] = str(nombre)[:60]
+            if x.get("motor_escritorio"):
+                # C2: en el Compañero, el motor de cada agente es el SUYO (el del CLI no se enseña ni se cambia aquí)
+                a["motor_escritorio"] = a["motor"] = str(x["motor_escritorio"])[:40]
+            acotado = x["encargo_acotado_escritorio"] if "encargo_acotado_escritorio" in x else x.get("encargo_acotado")
+            if acotado is not None:
+                a["encargo_acotado"] = bool(acotado)
 
     def _motor(self, aid):
         f = self.fotos.get(aid) or {}
@@ -732,8 +886,15 @@ class Puente:
         for aid, f in (d.get("agentes") or {}).items():
             self.fotos[aid] = f
             t = self.turnos.get(aid)
+            if t is None and self.canal == CANAL and isinstance(f, dict) and f.get("estado") in TRABAJA:
+                t = self._adoptar(aid)
             if t and f and f.get("estado") in TRABAJA:
                 t["visto"] = True
+                # 1-dic · ya contesta lo que iba en fila: la respuesta de lo de antes sale ANTES que lo nuevo que escribe
+                cid = str(f.get("cid") or "")
+                envios = [e.get("envio") for e in t.get("envios") or []]
+                if cid and cid in envios and envios[0] != cid:
+                    self._revisar_turno(aid, en_curso=True)
             if aid == self.elegido:
                 self._pintar(aid, f)
             if self.canal == CANAL and isinstance(f, dict) and "encargos" in f:
@@ -760,8 +921,18 @@ class Puente:
         self._decir(aid, "estado", ev)
         f = f or {}
         if f.get("parcial") and f.get("estado") == "trabajando":
-            self._decir(aid, "parcial", {"t": "parcial", "agente": aid, "texto": texto_limpio(f["parcial"])[-MAX_TEXTO:]})
+            ev = {"t": "parcial", "agente": aid, "texto": texto_limpio(f["parcial"])[-MAX_TEXTO:]}
+            # 1-dic: de qué mensaje es lo que va escribiendo (solo si es uno que salió de aquí: su cid de la burbuja)
+            cid = str(f.get("cid") or "")
+            e = next((e for e in (self.turnos.get(aid) or {}).get("envios") or [] if cid and e.get("envio") == cid), None)
+            if e and e.get("cid"):
+                ev["cid"] = str(e["cid"])[:80]
+            self._decir(aid, "parcial", ev)
         self._decir(aid, "pregunta", evento_pregunta(aid, f.get("pregunta")))
+        o = origen_de_op(f)
+        if self.canal == CANAL and o:
+            # C1: el origen de su plática (lo que la UI manda con lo que pide desde aquí: un encargo, «Pedir cambios»)
+            self._decir(aid, "origen", {"t": "origen", "agente": aid, "origen_conv": o})
         if self.canal == CANAL:
             # su motor no puede mirar tu pantalla desde el monito (todavía): una línea en la barra, y no viaja nada de ella
             sm = str(f.get("sin_manos") or "")
@@ -783,21 +954,62 @@ class Puente:
             self._decir(aid, "error", {"t": "aviso", "agente": aid, "grave": True,
                                        "texto": "Algo se atoró de su lado: %s" % H.limpio(err["texto"])[:400]})
 
-    def _revisar_turno(self, aid):
-        """¿Ya terminó el turno que mandaste? Con su respuesta en la conversación: se emite y se olvida."""
+    def _revisar_turno(self, aid, en_curso=False):
+        """¿Ya contestó lo que mandaste? Con su respuesta en la conversación: se emite y se olvida. 1-dic: UNA respuesta
+        por mensaje (lo que iba en fila trae la suya, entera, cuando sale) y cada una dice de qué mensaje es: su `cid`
+        (el id con que lo mandó la burbuja), `tu` (lo que dijiste, como lo guardó la página local), `yo` (el id de tu
+        mensaje en la conversación) e `ids` (los de lo que contestó). La burbuja empata con eso, no con el texto."""
         t = self.turnos.get(aid)
         f = self.fotos.get(aid) or {}
-        if not t or f.get("estado") in TRABAJA or f.get("abriendo"):
+        if not t:
             return
-        if not t["visto"] and self.reloj() - t["t"] < 3 and not f.get("estado") in ("termino", "error"):
-            return                                   # todavía no lo toma su motor
+        if not en_curso:            # (en_curso: ya contesta otro mensaje tuyo; lo de antes ya está en la conversación)
+            if f.get("estado") in TRABAJA or f.get("abriendo"):
+                return
+            if not t["visto"] and self.reloj() - t["t"] < 3 and not f.get("estado") in ("termino", "error"):
+                return                               # todavía no lo toma su motor
         try:
             c = self.srv.get("/api/v2/conversacion", **self._q(agente=aid))
         except ErrorServidor:
             return
         desde = int(c.get("desde") or (int(c.get("total") or 0) - len(c.get("turnos") or [])))
-        nuevos = (c.get("turnos") or [])[max(0, t["marca"] - desde):]
-        suyos = [x for x in nuevos if x.get("rol") == "agente"]
+        ini = max(0, t["marca"] - desde)
+        nuevos = (c.get("turnos") or [])[ini:]
+        envios = list(t.get("envios") or [])
+        grupos, asig = por_mensaje(envios, nuevos)
+        if not envios:                               # (un turno que ya corría al arrancar: el de cada mensaje que salga)
+            envios = [{"cid": str(g["yo"].get("envio_id") or ""), "envio": str(g["yo"].get("envio_id") or "")}
+                      for g in grupos]
+            asig = {k: k for k in range(len(grupos))}
+        listos = [k for k in range(len(envios)) if k in asig and self._contesto(grupos[asig[k]])]
+        if not listos:
+            if not en_curso and (f.get("estado") == "error" or (t["visto"] and self.reloj() - t["t"] > 600)):
+                self.turnos.pop(aid, None)            # falló o se perdió: lo dice su estado (y el ▮ se apaga)
+                self._cerrar_manos(aid)
+                self.emitir({"t": "fin", "agente": aid})
+            return
+        for k in listos:
+            self._respuesta(aid, envios[k], grupos[asig[k]], c)
+        # (lo de antes sin respuesta, si quedó atrás de uno que ya contestó, se da por ido: contesta en orden)
+        quedan = envios[listos[-1] + 1:]
+        self.dicho.setdefault(aid, {}).pop("parcial", None)
+        if quedan:
+            # lo que iba en fila sigue esperando su respuesta: la suya llega cuando salga (antes se olvidaba y salía
+            # cortada, con el último trozo que se alcanzó a ver)
+            t.update(marca=desde + ini + grupos[asig[listos[-1]]]["fin"], envios=quedan, t=self.reloj(),
+                     visto=bool(en_curso))
+            return
+        self.turnos.pop(aid, None)
+        self._cerrar_manos(aid)
+        self._uso(aid)
+
+    @staticmethod
+    def _contesto(g):
+        return any((x.get("texto") or "").strip() or x.get("archivos") for x in g["ag"])
+
+    def _respuesta(self, aid, envio, g, c):
+        """El evento «respuesta» de UN mensaje: lo que dijo (limpio), sus archivos, lo que hizo y de qué mensaje es."""
+        suyos = g["ag"]
         texto = "\n\n".join(texto_limpio(x.get("texto") or "").strip() for x in suyos if (x.get("texto") or "").strip())
         # los archivos que enseñó (mostrar_archivo, o un enlace a uno de su cerebro): tarjetas en la burbuja
         archivos, vistos = [], set()
@@ -806,23 +1018,47 @@ class Puente:
                 if isinstance(a, dict) and a.get("ruta") and a["ruta"] not in vistos and len(archivos) < 6:
                     vistos.add(a["ruta"])
                     archivos.append({"ruta": str(a["ruta"])[:1000], "titulo": str(a.get("titulo") or "")[:120]})
-        if not texto and not archivos:
-            if f.get("estado") == "error" or (t["visto"] and self.reloj() - t["t"] > 600):
-                self.turnos.pop(aid, None)            # falló o se perdió: lo dice su estado (y el ▮ se apaga)
-                self._cerrar_manos(aid)
-                self.emitir({"t": "fin", "agente": aid})
-            return
-        self.turnos.pop(aid, None)
-        self._cerrar_manos(aid)
-        self.dicho.setdefault(aid, {}).pop("parcial", None)
         ev = {"t": "respuesta", "agente": aid, "texto": texto[-MAX_TEXTO * 3:]}
         if archivos:
             ev["archivos"] = archivos
+            o = origen_de_op(c)
+            if o:
+                ev["origen_conv"] = o       # C1: sus tarjetas nacieron en esta plática (su «Pedir cambios» vuelve aquí)
         hizo = [h for x in suyos for h in hizo_de(x)][:60]      # ronda 2 (C3): lo que hizo, aparte de lo que dijo
         if hizo:
             ev["herr"] = hizo
+        # 1-dic · de qué mensaje es (la burbuja lo empata por id, nunca por el texto)
+        if envio.get("cid"):
+            ev["cid"] = str(envio["cid"])[:80]
+        yo = g.get("yo") or {}
+        if yo:
+            ev["tu"] = texto_limpio(yo.get("texto") or "")[-MAX_TEXTO:]
+            if yo.get("id"):
+                ev["yo"] = str(yo["id"])[:80]
+        ids = [str(x["id"])[:80] for x in suyos if x.get("id")]
+        if ids:
+            ev["ids"] = ids
         self.emitir(ev)
-        self._uso(aid)
+
+    def _adoptar(self, aid):
+        """1-dic · un turno que ya corría cuando este puente arrancó (la app se cerró y se volvió a abrir a media
+        respuesta, o se reconectó): se sigue desde tu último mensaje, como si lo hubiera mandado él, para que su
+        respuesta llegue entera, una vez y con el id de ese mensaje. Sin el candado de las manos (no salió de aquí)."""
+        try:
+            c = self.srv.get("/api/v2/conversacion", **self._q(agente=aid))
+        except ErrorServidor:
+            return None
+        turnos = c.get("turnos") or []
+        desde = int(c.get("desde") or (int(c.get("total") or 0) - len(turnos)))
+        j = next((i for i in range(len(turnos) - 1, -1, -1) if turnos[i].get("rol") == "yo"), -1)
+        cid, ahora = (str(turnos[j].get("envio_id") or "")[:80] if j >= 0 else ""), str((self.fotos.get(aid) or {}).get("cid") or "")
+        if j >= 0 and (not ahora or ahora == cid):
+            # (tu último mensaje es el que contesta: lo dice su foto; si ya lo guardó, su respuesta sale igual, con su id)
+            marca, envios = desde + j, [{"cid": cid, "envio": cid}]
+        else:
+            marca, envios = desde + len(turnos), []    # (su mensaje aún no se guarda: el de cada uno que salga)
+        t = self.turnos[aid] = {"marca": marca, "visto": True, "t": self.reloj(), "envios": envios}
+        return t
 
     def _uso(self, aid):
         try:
@@ -856,10 +1092,21 @@ class Puente:
             return 0
 
     # — lo que haces —
+    def _tema(self):
+        """La pizarra (P3-c): el modo de Workspace a la app, solo si cambió ({"t": "tema", "modo": …})."""
+        m = modo_tema()
+        if m != self.tema_dicho:
+            self.tema_dicho = m
+            self.emitir({"t": "tema", "modo": m})
+
     def comando(self, op):
         """Lo que mandó el monito (o `ws`). → True si salió."""
         k = op.get("op")
+        if k == "borrador":
+            return False        # C4: el borrador es local (lo guarda la app de la Mac); nunca sale de aquí a ningún lado
         aid = str(op.get("agente") or self.elegido)
+        if k in ("mandar", "responder") and self.canal == CANAL:
+            self._tema()                # si cambió el modo de Workspace, la pizarra lo sigue desde el siguiente mensaje
         try:
             if k == "elegir":
                 if aid in [a["id"] for a in self.lista]:
@@ -879,21 +1126,28 @@ class Puente:
                 if falta:
                     self.emitir({"t": "aviso", "agente": aid, "grave": True, "texto": falta})
                     return False
+                # 1-dic · cada mensaje con su id: el de la burbuja (`cid`) o uno de aquí. Viaja a la página local (su
+                # envio_id) y vuelve con su respuesta: la burbuja empata por id, no por el texto
+                cid = cid_de(op) or "e" + secrets.token_hex(6)
                 marca = self._marca(aid)
                 previo = self.turnos.get(aid)
-                if previo and (self.fotos.get(aid) or {}).get("estado") in TRABAJA:
-                    marca = previo["marca"]     # trabaja en lo de antes: lo tuyo va en fila y su respuesta trae las dos
+                envios = []
+                if previo:
+                    # lo de antes no ha contestado (trabaja en eso): lo tuyo va en fila y cada uno trae SU respuesta
+                    marca, envios = previo["marca"], list(previo.get("envios") or [])
                 if k == "mandar":
-                    cuerpo = self._cuerpo(agente=aid, texto=texto, cid="e" + secrets.token_hex(6))
+                    cuerpo = self._cuerpo(agente=aid, texto=texto, cid=cid)
                     # D3-a: lo que tenía enfrente, salvo que lo quitaste con la ✕ del chip
                     ctx = None if op.get("sin_contexto") else contexto_limpio(op.get("contexto"))
                     if ctx and self.canal:
                         cuerpo["contexto"] = ctx
                     self.srv.post("/api/v2/mandar", cuerpo)
+                    envios.append({"cid": cid, "envio": cid})
                 else:
                     self.srv.post("/api/v2/responder", self._cuerpo(agente=aid, id=str(op.get("id") or ""),
                                                                     texto=texto))
-                self.turnos[aid] = {"marca": marca, "visto": False, "t": self.reloj()}
+                    envios.append({"cid": cid, "envio": ""})     # (la página local le pone el suyo: va por orden)
+                self.turnos[aid] = {"marca": marca, "visto": False, "t": self.reloj(), "envios": envios}
                 self.dicho.setdefault(aid, {}).pop("parcial", None)
                 self._abrir_manos(aid)
                 if self.canal == CANAL:
@@ -924,14 +1178,13 @@ class Puente:
                 return True
             if k == "abrir":
                 return self._abrir(aid, op)
-            if k == "seguir":
-                return self._seguir(aid)
             if k == "adjuntar":
                 return self._adjuntar(aid, op)
             if k in OPS_ENTREGAS:
                 return getattr(self, "_op_" + k)(aid, op)
             if k == "terminal":
-                self.srv.post("/api/v2/terminal", {"agente": aid})
+                # plan v3: con el canal del Compañero, la terminal de SU conversación (si está abierta); nunca la del CLI
+                self.srv.post("/api/v2/terminal", self._cuerpo(agente=aid))
                 return True
             if k == "parar":
                 self.srv.post("/api/v2/parar", self._cuerpo(agente=aid))
@@ -981,18 +1234,6 @@ class Puente:
         self.emitir(ev)
         return True
 
-    def _seguir(self, aid):
-        """«Seguir en la página»: el hilo de aquí pasa a la conversación de la página (pagina_v2.seguir_en_la_pagina) y
-        la página se abre en ese agente."""
-        try:
-            r = self.srv.post("/api/v2/seguir", {"agente": aid})
-        except ErrorServidor:
-            self.emitir({"t": "aviso", "agente": aid, "texto": NO_SIGUIO})
-            return False
-        abierta = bool(self.abrir_url and self.abrir_url(enlace_pagina(self.srv, aid)))
-        self.emitir({"t": "seguido", "agente": aid, "turnos": int(r.get("turnos") or 0), "abierta": abierta})
-        return True
-
     # — E1: entregas y encargos —
     def _op_entrega(self, aid, op):
         """La tarjeta de una entrega pide su ruta real (la página la valida: solo dentro de su cerebro). La app la
@@ -1013,78 +1254,176 @@ class Puente:
         self.emitir(ev)
         return True
 
+    def _con_origen(self, aid, op, ev):
+        """C1 · el cuerpo base de una op con origen: {origen_conv, canal} o, si la op no lo trae, None (se emite `ev`
+        con error «sin_origen» y NADA se manda: la UI conserva tu texto)."""
+        o = origen_de_op(op)
+        if o is None:
+            anotar("no salió «%s» (%s): sin origen" % (op.get("op"), aid))
+            self.emitir(dict(ev, ok=False, error="sin_origen", texto=SIN_ORIGEN))
+            return None
+        c = {"origen_conv": o}
+        if self.canal:
+            c["canal"] = self.canal          # desde dónde se pide (el Compañero)
+        return c
+
+    def _fallo(self, aid, ev, e):
+        """Lo que contestó la página cuando no salió, en el evento `ev` (con su código estable si es uno: «sin_origen»
+        o «trabajando»; codigo_de)."""
+        ev = dict(ev, ok=False, texto=e.texto)
+        codigo = codigo_de(e)
+        if codigo:
+            ev["error"] = codigo
+        self.emitir(ev)
+
     def _op_encargar(self, aid, op):
         """El encargo que armó la app (lo que pediste, el archivo de verdad, la plantilla) tras tu clic, o un «Pedir
-        cambios» de una tarjeta (`base`). `ref`: con qué tarjeta va (la burbuja la cambia a su avance)."""
+        cambios» de una tarjeta (`base`). `ref`: con qué tarjeta va (la burbuja la cambia a su avance). C1: con el
+        `origen_conv` de la tarjeta (o de la plática) de donde salió; sin él, «sin_origen» y no se manda."""
+        ref = str(op.get("ref") or "")[:64]
+        ev = {"t": "encargo", "agente": aid, "ref": ref}
         cuerpo = {"agente": aid, "pedido": str(op.get("pedido") or "")[:MAX_TEXTO]}
+        if not cuerpo["pedido"].strip():
+            return False
+        base = self._con_origen(aid, op, ev)
+        if base is None:
+            return False
         for k in ("titulo", "plantilla", "archivo", "base", "archivo_nombre", "archivo_datos"):
             v = op.get(k)
             if isinstance(v, str) and v:
                 cuerpo[k] = v
+        if cuerpo.get("base") and op.get("base_platica") is True:
+            cuerpo["base_platica"] = True    # 1-dic: la propuso el agente en la plática (la página la revisa)
         cuerpo.update(_nivel_de(op))
-        ref = str(op.get("ref") or "")[:64]
-        if not cuerpo["pedido"].strip():
-            return False
+        cuerpo.update(base)
         try:
             r = self.srv.post("/api/v2/encargar", cuerpo)
         except ErrorServidor as e:
-            self.emitir({"t": "encargo", "agente": aid, "ref": ref, "ok": False, "texto": e.texto})
+            self._fallo(aid, ev, e)
             return False
-        self.emitir({"t": "encargo", "agente": aid, "ref": ref, "ok": True, "id": str(r.get("id") or ""),
-                     "en_cola": bool(r.get("en_cola")), "carpeta": str(r.get("carpeta") or ""),
-                     "destino": str(r.get("destino") or "")})
+        listo = dict(ev, ok=True, id=str(r.get("id") or ""), en_cola=bool(r.get("en_cola")),
+                     carpeta=str(r.get("carpeta") or ""), destino=str(r.get("destino") or ""))
+        if origen_de_op(r):
+            listo["origen_conv"] = origen_de_op(r)      # donde corre (su conversación de trabajo)
+        self.emitir(listo)
         return True
 
     def _op_encargo(self, aid, op):
-        """visto · parar · reintentar."""
+        """visto · parar · reintentar. C1: reintentar es un encargo nuevo y pide su `origen_conv` (el de su tarjeta);
+        visto y parar van a SU conversación (la página la sabe por el encargo), con o sin él. Las tres llevan `canal`
+        (desde dónde se pide): sin canal ni origen, la página la toma por el chat del hub, en pausa, y contesta 409
+        (localhost_web._chat_en_pausa): el «visto» no se guardaba (Greptile 1.1)."""
         acc = op.get("accion")
         if acc not in ("visto", "parar", "reintentar"):
             return False
+        ev = {"t": "aviso", "agente": aid}
+        cuerpo = {"agente": aid, "id": str(op.get("id") or ""), "accion": acc}
+        if acc == "reintentar":
+            base = self._con_origen(aid, op, dict(ev, id=cuerpo["id"], accion=acc))
+            if base is None:
+                return False
+            cuerpo.update(base)
+        else:
+            if origen_de_op(op):
+                cuerpo["origen_conv"] = origen_de_op(op)
+            if self.canal:
+                cuerpo["canal"] = self.canal  # el Compañero: lo suyo, nunca el chat del hub
         try:
-            self.srv.post("/api/v2/encargo", {"agente": aid, "id": str(op.get("id") or ""), "accion": acc})
+            self.srv.post("/api/v2/encargo", cuerpo)
         except ErrorServidor as e:
-            self.emitir({"t": "aviso", "agente": aid, "texto": e.texto})
+            self._fallo(aid, dict(ev, id=cuerpo["id"], accion=acc), e)
             return False
         return True
 
     def _op_encargo_permiso(self, aid, op):
-        """El permiso que pide su conversación de TRABAJO mientras hace un encargo (su nivel de la página): solo con tu
-        clic, igual que en la página."""
+        """El permiso que pide su conversación de TRABAJO mientras hace un encargo: solo con tu clic, igual que en la
+        página. C1: con el `origen_conv` del encargo (su tarjeta): solo a ESA conversación; sin él, no se manda."""
         d = str(op.get("decision") or "")
         if d not in H.PERMISO_T:
             return False
-        self.srv.post("/api/v2/permiso", {"agente": aid, "id": str(op.get("id") or ""), "decision": d})
+        pid = str(op.get("id") or "")
+        base = self._con_origen(aid, op, {"t": "aviso", "agente": aid, "id": pid})
+        if base is None:
+            return False
+        try:
+            self.srv.post("/api/v2/permiso", dict(base, agente=aid, id=pid, decision=d))
+        except ErrorServidor as e:
+            self._fallo(aid, {"t": "aviso", "agente": aid, "id": pid}, e)
+            return False
         return True
 
     def _op_encargo_responder(self, aid, op):
+        """Lo que te pregunta un encargo, contestado desde su tarjeta. C1: con su `origen_conv`, solo a su
+        conversación; sin él, no se manda."""
         texto = str(op.get("texto") or "").strip()[:MAX_TEXTO]
         if not texto:
             return False
-        self.srv.post("/api/v2/responder", {"agente": aid, "id": str(op.get("id") or ""), "texto": texto})
+        qid = str(op.get("id") or "")
+        base = self._con_origen(aid, op, {"t": "aviso", "agente": aid, "id": qid})
+        if base is None:
+            return False
+        try:
+            self.srv.post("/api/v2/responder", dict(base, agente=aid, id=qid, texto=texto))
+        except ErrorServidor as e:
+            self._fallo(aid, {"t": "aviso", "agente": aid, "id": qid}, e)
+            return False
         return True
 
     def _op_pasar(self, aid, op):
-        """«Pásaselo a…»: la entrega (o el archivo de verdad, de la app) a otro agente, como encargo suyo."""
+        """«Pásaselo a…»: la entrega (o el archivo de verdad, de la app) a otro agente, como encargo suyo. C1: con el
+        `origen_conv` de la tarjeta de donde sale; corre en la conversación de trabajo del otro."""
         a = str(op.get("a") or "")
+        ref = str(op.get("ref") or "")[:64]
+        ev = {"t": "pasado", "agente": aid, "a": a, "ref": ref}
+        base = self._con_origen(aid, op, ev)
+        if base is None:
+            return False
         cuerpo = {"de": aid, "a": a}
         for k in ("ruta", "nota", "archivo_nombre", "archivo_datos"):
             v = op.get(k)
             if isinstance(v, str) and v:
                 cuerpo[k] = v
         cuerpo.update(_nivel_de(op))
-        ref = str(op.get("ref") or "")[:64]
+        cuerpo.update(base)
         try:
             r = self.srv.post("/api/v2/pasar", cuerpo)
         except ErrorServidor as e:
-            self.emitir({"t": "pasado", "agente": aid, "a": a, "ref": ref, "ok": False, "texto": e.texto})
+            self._fallo(aid, ev, e)
             return False
-        self.emitir({"t": "pasado", "agente": aid, "a": a, "ref": ref, "ok": True, "id": str(r.get("id") or "")})
+        self.emitir(dict(ev, ok=True, id=str(r.get("id") or "")))
+        return True
+
+    def _op_motor(self, aid, op):
+        """C2 · el motor del Compañero para este agente (su plática y su trabajo; el del CLI no cambia): /api/v2/motor
+        con `canal` escritorio. → evento {t: "motor", agente, ok, motor} (o ok False con su texto)."""
+        motor = str(op.get("motor") or "")[:40]
+        ev = {"t": "motor", "agente": aid, "motor": motor}
+        if not motor:
+            return False
+        try:
+            r = self.srv.post("/api/v2/motor", {"agente": aid, "motor": motor, "canal": self.canal or CANAL})
+        except ErrorServidor as e:
+            self._fallo(aid, ev, e)
+            return False
+        motor = str(r.get("motor") or motor)
+        for a in self.lista:
+            if a["id"] == aid:
+                a["motor"] = motor
+        if self.canal == CANAL:
+            self._niveles()                  # quién lee sus encargos y si se acotan (con su motor nuevo)
+        self.emitir(dict(ev, ok=True, motor=motor))
         return True
 
     def _op_historial(self, aid, op):
-        """La conversación del monito con este agente (el panel grande, «Conversación»): sus últimos turnos, limpios."""
+        """La conversación del monito con este agente (el panel grande, «Conversación»): sus últimos turnos, limpios.
+        C1: con `canal` «escritorio-trabajo», la de su trabajo (lo que hacen sus encargos); el evento lleva `canal` y
+        el `origen_conv` de esa conversación (el de sus tarjetas)."""
+        trabajo = self.canal == CANAL and op.get("canal") == "escritorio-trabajo"
         try:
-            c = self.srv.get("/api/v2/conversacion", **self._q(agente=aid))
+            q = self._q(agente=aid)
+            if trabajo:
+                q["canal"] = "escritorio-trabajo"
+            c = self.srv.get("/api/v2/conversacion", **q)
         except ErrorServidor:
             return False
         turnos = []
@@ -1101,16 +1440,27 @@ class Puente:
             if arch:
                 t["archivos"] = arch
             # ronda 2 (C3): su hora (se ve al pasar el ratón; separa los días) y lo que hizo (una línea gris)
-            try:
-                if float(x.get("t") or 0) > 0:
-                    t["t"] = round(float(x["t"]), 1)
-            except (TypeError, ValueError):
-                pass
+            h = hora_de(x)
+            if h:
+                t["t"] = h
             hizo = hizo_de(x) if x["rol"] == "agente" else []
             if hizo:
                 t["herr"] = hizo
+            # 1-dic · su id (y el de la burbuja en lo tuyo): la burbuja no vuelve a pintar lo que ya tiene a la vista
+            if x.get("id"):
+                t["id"] = str(x["id"])[:80]
+            if x.get("envio_id"):
+                t["cid"] = str(x["envio_id"])[:80]      # (en lo suyo: el del mensaje que contesta)
             turnos.append(t)
-        self.emitir({"t": "historial", "agente": aid, "turnos": turnos})
+        ev = {"t": "historial", "agente": aid, "turnos": turnos}
+        if trabajo:
+            ev["canal"] = "escritorio-trabajo"
+        o = origen_de_op(c)
+        if o:
+            ev["origen_conv"] = o
+            if not trabajo:
+                ev["conv"] = o["conv"]          # C4: el número de su plática (la llave de su borrador)
+        self.emitir(ev)
         return True
 
     def _op_entregas(self, aid, op):
@@ -1121,10 +1471,6 @@ class Puente:
         self.emitir({"t": "entregas", "agente": aid, "lista": [x for x in (r.get("entregas") or [])
                                                                if isinstance(x, dict)][:30]})
         return True
-
-    def _op_ver_pagina(self, aid, op):
-        """«Ver en la página» de un encargo: la página en ese agente (su conversación de trabajo), sin mover nada."""
-        return bool(self.abrir_url and self.abrir_url(enlace_pagina(self.srv, aid)))
 
     def _op_botones(self, aid, op):
         self.emitir({"t": "botones", "botones": leer_botones(), "plantillas": PLANTILLAS})

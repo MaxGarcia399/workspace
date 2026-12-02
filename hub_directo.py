@@ -2,13 +2,20 @@
 r"""WORKSPACE · hub_directo — la conversación directa en el hub «Paleta». SOLO PARA PROBAR: vive en la rama
 zenith/marca-lab y nunca entra a main.
 
-Cada agente tiene UNA conversación directa, y el hub y el navegador son dos vistas de ella. El hub no guarda estado
-propio: es un cliente más del servidor local de la página (localhost_web + pagina_v2), con las mismas rutas que ella:
+30-nov · EL CHAT DEL HUB ESTÁ EN PAUSA: cada agente se abre con su CLI oficial por sesiones (S-1, en este mismo hub:
+una nueva o retomar una, con el motor elegido). Ninguna puerta (Enter o «Abrir ↵» en Inicio, 1-9, «resp», el Tablero,
+Agentes, el fin de «Agregar agente») entra a la conversación directa: todas van por Directo._ir_conversacion a S-1. Lo
+de abajo es el chat guardado para retomarlo: solo una copia de desarrollo lo prende (WORKSPACE_HUB_CHAT=1,
+chat_del_hub; su puerta vive en puertas_dev.conversacion, que make-dist quita). Las vías de control siguen enteras: las
+usa Workspace Compañero.
+
+Cada agente tiene UNA conversación directa (plan v3: la del CLI; la página del navegador se apartó). El hub no guarda
+estado propio: es un cliente del servidor local (localhost_web + pagina_v2), por sus rutas:
   · /api/v2/vivo (long-poll): el estado de cada agente, el turno en curso, su permiso y su pregunta;
   · /api/v2/conversacion: los turnos terminados (por versión: solo lo que cambió);
   · /api/v2/mandar, permiso, responder, parar y motor: lo que haces aquí, por la capa de control oficial de su motor.
-Si la página no está prendida, el hub la prende sin abrir el navegador (localhost_fondo, la de esta máquina, con su
-llave). Lo que escribes aquí aparece en el navegador y al revés; si las dos mandan a la vez, el segundo va a la cola.
+Si el servidor no está prendido, el hub lo prende (localhost_fondo, el de esta máquina, con su llave; nunca abre el
+navegador). Si dos mandan a la vez (dos hubs), el segundo va a la cola.
 
   · Enter le responde al agente aquí mismo · Tab cambia de agente;
   · ^E cambia el motor de esta conversación (como en la página: la conversación sigue, con su nota de contexto);
@@ -28,6 +35,7 @@ Sin pantalla (para ver cómo queda):
 Stdlib."""
 import datetime as _dt
 import http.client
+import itertools
 import json
 import os
 import re
@@ -61,19 +69,28 @@ ABREN_MOTOR = ("/api/v2/mandar", "/api/v2/skill", "/api/v2/responder", "/api/v2/
 ESPERA_SERVIDOR_S = 15.0
 #: La página prendida no conoce una ruta (es de antes de una actualización y aún no se renueva): lo que dice el hub.
 ACTUALIZANDO = "Workspace se está actualizando… vuelve a intentar en unos segundos."
-#: La página se renovó tras una actualización (localhost_fondo.renovar).
-RENOVADA = "Workspace se actualizó: reinicié la página"
+#: El servidor local se renovó tras una actualización (localhost_fondo.renovar; lo mismo que AVISO_RENOVADA).
+RENOVADA = "Workspace se actualizó: reinicié su servidor local"
 #: Este hub es de antes que la página (Workspace se actualizó con él abierto): deja de escuchar y lo dice arriba.
 HUB_VIEJO = "Workspace se actualizó: ciérrame y ábreme de nuevo"
 #: AG2-a: la página local no prendió. El hub abre igual, sin la conversación: tus agentes se abren en su programa y
 #: sus sesiones se ven; la escucha reintenta prenderla sola.
-SIN_PAGINA = ("Sin conversación por ahora: la página local no prendió. Tus agentes se abren en su programa "
-              "(Enter) y sus sesiones se ven; reintento sola.")
-SIN_PAGINA_CORTO = "Sin la página local: esto vuelve cuando prenda (reintento sola)."
-SIN_PAGINA_ABRIR = "La página local no prendió todavía: reintento sola. Si sigue así, `workspace doctor`."
-#: «+ Agregar» mientras la tarjeta nueva no está en esta copia (hub_agregar): la ventana «Nuevo agente» de la página.
-AGREGAR_EN_PAGINA = "Agrega tu agente con «+» en la página: la abrí en tu navegador."
-AGREGAR_SIN_PAGINA = "Para agregar un agente hace falta la página local, que no prendió: reintento sola."
+SIN_PAGINA = ("Sin conversación por ahora: el servidor local de Workspace no prendió. Tus agentes se abren en su "
+              "programa (Enter) y sus sesiones se ven; reintento sola.")
+SIN_PAGINA_CORTO = "Sin el servidor local: esto vuelve cuando prenda (reintento sola)."
+#: 30-nov · la línea, UNA vez, para quien usaba el chat del hub (la deja la migración 202611301200_chat_del_hub_en_pausa
+#: en <estado>/hub/ARCHIVO_CHAT_EN_PAUSA; al darla se marca vista). Se ve más que un aviso de siempre (AVISO_CHAT_S).
+AVISO_CHAT_EN_PAUSA = ("El chat del hub queda en pausa: cada agente se abre en su programa oficial. Lo que platicaste "
+                       "sigue guardado; con Claude Code y OpenCode lo retomas en su lista de sesiones.")
+ARCHIVO_CHAT_EN_PAUSA = "chat_en_pausa.json"
+AVISO_CHAT_S = 20.0
+#: «Ilegible no es vacío»: lo que se agrega a esa línea si su marca estaba dañada (se apartó, sin borrarla).
+AVISO_MARCA_DANADA = "Su archivo estaba dañado: lo guardé aparte, sin borrarlo, en {carpeta}."
+#: «Archivos compartidos»: cuánto espera un hub el candado de esa marca (si otro hub la está dando, este no la da).
+CANDADO_AVISO_S = 2.0
+#: Lo mismo con el chat del hub en pausa (30-nov): no hay conversación que esperar; sus sesiones y el resto, sí.
+SIN_SERVIDOR = ("El servidor local de Workspace no prendió: tus agentes se abren en su programa (Enter) y sus sesiones "
+                "se ven; reintento sola.")
 
 
 #: AG3-a · los idiomas en que ya está el hub de terminal. En los demás se ve en español (todo, también lo nuevo: nada
@@ -125,6 +142,9 @@ RENOVAR_CADA_S = 20.0
 #: Cuánto se ve un aviso de una línea; cuánto se espera a que lo que mandaste aparezca en la conversación.
 AVISO_S = 6.0
 PENDIENTE_S = 10 * 60
+#: C3 · el botón «Compañero · visible|oculto|apagado» de Inicio (escritorio/visible): cada cuánto se vuelve a mirar su
+#: estado (visible.json y si su app.pid vive: un JSON chico y un pid; nada de la pantalla ni de Accesibilidad).
+COMPANERO_S = 2.0
 #: Los monitos: el que piensa cambia a 4 cuadros por segundo; el que termina brinca dos veces.
 PIENSA_S = 0.25
 FIESTA_S = 2 * P.BRINCO_S
@@ -160,7 +180,7 @@ AREAS = ("ahora", "agentes", "secciones", "lista", "detalle", "filtros", "riel",
          "marco", "barra")
 NO = object()
 _INI_AREA = {"card": "agentes", "conv": "agentes", "ses": "agentes", "todos": "agentes", "nuevo": "agentes",
-             "sec": "secciones", "sub": "secciones", "web": "barra", "resp": "ahora", "abrir": "ahora", "sesiones": "ahora"}
+             "sec": "secciones", "sub": "secciones", "companero": "barra", "resp": "ahora", "abrir": "ahora", "sesiones": "ahora"}
 
 
 def area_de(z):
@@ -344,6 +364,18 @@ def nombre_motor(m):
     return P.NOMBRE_MOTOR.get(m or "", m or "su motor")
 
 
+def instruccion_skill(nombre):
+    """El primer mensaje de una sesión nueva que abre Skills «Usar» con el chat del hub en pausa: la skill por su nombre.
+    El agente la activa con usar_skill (a la vista) como cualquier otra vez: su guía ya lo dice."""
+    return "Usa tu skill «%s»." % str(nombre or "").strip()
+
+
+def skill_en_cli(motor):
+    """¿Skills «Usar» la puede abrir en su CLI oficial, limpio? Solo si su motor recibe un primer mensaje al abrir
+    (hub_paleta.PRIMER_MENSAJE: Claude Code y Codex). Con los demás, «Usar» no sale (no se copia a escondidas)."""
+    return P.acepta_mensaje({"mid": motor or ""}, instruccion_skill("x"))
+
+
 # ── el cliente del servidor de la página ──────────────────────────────────────
 class ErrorServidor(Exception):
     """Lo que contestó el servidor cuando no fue un 200 (`texto`: su error en simple), o sin conexión (status None)."""
@@ -383,6 +415,8 @@ class Servidor:
     def _pedir(self, metodo, ruta, cuerpo=None, timeout=TOPE_S, transporte=None):
         base = "127.0.0.1:%d" % self.puerto
         h = {"Host": base, "Cookie": "%s=%s" % (COOKIE, self.llave)}
+        if chat_del_hub():                           # solo desarrollo: el chat del hub, para retomarlo
+            h[CABECERA_CHAT] = "1"
         datos = None
         if metodo == "POST":
             datos = json.dumps(cuerpo or {}, ensure_ascii=False).encode("utf-8")
@@ -404,15 +438,15 @@ class Servidor:
         except (OSError, http.client.HTTPException) as e:
             # (socket.timeout): contestará, pero tarde. En 3.9 socket.timeout aún no es TimeoutError (lo es desde 3.10)
             if isinstance(e, (TimeoutError, socket.timeout)):
-                raise ErrorServidor(None, "La página local sigue abriendo su motor.", tiempo=True)
-            raise ErrorServidor(None, "No hay conexión con la página local (%s)." % type(e).__name__)
+                raise ErrorServidor(None, "El servidor local sigue abriendo su motor.", tiempo=True)
+            raise ErrorServidor(None, "No hay conexión con el servidor local (%s)." % type(e).__name__)
         try:
             d = json.loads(crudo.decode("utf-8")) if crudo else {}
         except ValueError:
             d = {}
         if status != 200:
             texto = d.get("__err") if isinstance(d, dict) else ""
-            raise ErrorServidor(status, str(texto or "La página contestó %d." % status),
+            raise ErrorServidor(status, str(texto or "El servidor local contestó %d." % status),
                                 d if isinstance(d, dict) else {})
         return d if isinstance(d, dict) else {}
 
@@ -549,7 +583,7 @@ def conectar(lanzar=True, tope=ESPERA_SERVIDOR_S, fondo=None, dormir=time.sleep,
     if not lanzar:
         return None
     try:
-        proc = F.lanzar(abrir=False)
+        proc = F.lanzar()                         # nunca abre el navegador (plan v3: no hay página)
     except Exception:
         return None
     F._recoger(proc)
@@ -929,6 +963,12 @@ def _anim(s, aid, st):
     return fase, mira, puntos
 
 
+#: Una espera de hasta FINA_S (los cuadros de la entrada a S-1: 1/60, 1/30 o 1/20 s) se cuenta desde que EMPEZÓ el
+#: cuadro anterior: así salen los cuadros por segundo que pide aunque armar uno tarde unos milisegundos. Las más largas
+#: (los monitos, 1/16 s) se cuentan desde que terminó, como siempre: el hub descansa entre cuadro y cuadro.
+FINA_S = 1 / 20.0 + 1e-6
+
+
 def espera_cuadro(s):
     """Cada cuánto hay que volver a pintar los monitos (s), o None si están quietos (lo dice su juego de sprites)."""
     import hub_monitos
@@ -944,10 +984,11 @@ def espera_cuadro(s):
     if e_agr is not None:                             # «Agregar agente»: su monito festeja o piensa, y sus pasos
         d = min(d, e_agr) if d is not None else e_agr
     v = s.get("s1")
-    if v and not v.get("quieto"):                     # la entrada a S-1: sus cuadros
+    if v and not v.get("quieto"):                     # la entrada a S-1: sus cuadros (60 por segundo; 30 en Windows)
         import hub_s1
-        if 0 <= (s.get("t") or 0) - v["t0"] < hub_s1.ENTRADA_S:
-            d = min(d, 1 / 16.0) if d is not None else 1 / 16.0
+        if hub_s1.entrando(v, s.get("t")):
+            c = hub_s1.cuadro_s()
+            d = min(d, c) if d is not None else c
     return min(x for x in (e, d) if x is not None) if (e is not None or d is not None) else None
 
 
@@ -1002,7 +1043,7 @@ def _encabezado(T, s, bx, bw, y, L=None):
     if s.get("hub_viejo"):
         der, col = HUB_VIEJO, ERR
     elif not s.get("conectado", True):
-        der, col = "sin conexión con la página", ERR
+        der, col = "sin conexión con el servidor local", ERR
     elif s.get("scroll"):
         der, col = "viendo lo de antes · AvPág baja", C["tx3"]
     elif s.get("pregunta") and not s.get("permiso"):
@@ -1203,6 +1244,62 @@ def motor_riel(s, i, con_uso=True):
     return t
 
 
+def aviso_chat_en_pausa(ruta=None):
+    """La línea de una vez para quien usaba el chat del hub: '' si no lo usaba (no hay marca), si ya la vio o si el chat
+    está prendido (desarrollo). Al darla queda vista; si no se puede marcar, no se da (saldría en cada hub).
+    «Archivos compartidos» (Greptile 1.4): se lee y se marca bajo el candado entre procesos de la marca, el mismo con
+    que la deja la migración, y se guarda con el guardado común (temporal único): con dos hubs abriendo a la vez, la da
+    uno; el otro no espera más de CANDADO_AVISO_S y no la da. «Ilegible no es vacío» (Greptile 1.5): se lee con BOM
+    (estado_json: utf-8-sig); una dañada se aparta (`chat_en_pausa.json.corrupt-…`, sin borrarla) y la línea sale
+    igual (la dejó la migración: lo usaba), diciendo que su archivo quedó aparte."""
+    if chat_del_hub():
+        return ""
+    if ruta is None:
+        try:
+            import paths
+            ruta = os.path.join(paths.state_dir(), "hub", ARCHIVO_CHAT_EN_PAUSA)
+        except Exception:
+            return ""
+    if not os.path.exists(ruta):
+        return ""                                      # no lo usaba (sin crear su candado)
+    try:
+        import contextlib
+        import io
+        from arquitectura import estado_json
+        from olock import file_lock
+    except Exception:
+        return ""
+    danada = False
+    try:
+        with file_lock(ruta, timeout=CANDADO_AVISO_S):
+            if not os.path.exists(ruta):
+                return ""                              # no lo usaba
+            # lo que estado_json diría en stderr va en la línea del hub, no encima de la pantalla
+            with contextlib.redirect_stderr(io.StringIO()):
+                try:
+                    d = estado_json.leer(ruta, apartar=True)
+                except ValueError:
+                    d, danada = {}, True               # ya quedó aparte
+                if d.get("visto"):
+                    return ""
+                d["visto"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+                try:
+                    estado_json.escribir(ruta, d)
+                except OSError:
+                    if not danada:                     # sin marcarla saldría en cada hub; la apartada ya no sale
+                        return ""
+    except Exception:                                  # otro hub la está dando (LockTimeout) o no se pudo leer
+        return ""
+    v = _tp("puertas.hub.chat_en_pausa", AVISO_CHAT_EN_PAUSA)
+    if danada:
+        carpeta = os.path.dirname(os.path.abspath(ruta))
+        casa = os.path.expanduser("~")
+        if carpeta.startswith(casa + os.sep):
+            carpeta = "~" + carpeta[len(casa):]
+        v += " " + _tp("puertas.hub.chat_en_pausa_danada", AVISO_MARCA_DANADA, carpeta=carpeta)
+    return v
+
+
 def _puerta_dev(nombre):
     """¿Copia de desarrollo con la variable de antes `nombre` puesta (para comparar lo de antes)? En una instalación de
     cliente, nunca: ahí esas variables ya no hacen nada (puertas.variable)."""
@@ -1211,6 +1308,20 @@ def _puerta_dev(nombre):
         return puertas.variable(nombre)
     except Exception:
         return False
+
+
+def chat_del_hub():
+    """¿El chat del hub está prendido? (30-nov) La conversación directa con cada agente por la capa de control (ACP,
+    `claude -p --resume`, `codex app-server`, `opencode serve`) queda en pausa: cada agente se abre con su CLI oficial
+    por sesiones (S-1: una nueva o retomar una, con el motor elegido). Su código se queda, para retomarlo: solo una
+    copia de desarrollo con WORKSPACE_HUB_CHAT=1 lo prende (puertas.variable; el servidor local lo pide con
+    CABECERA_CHAT). En un cliente, nunca. (Las vías de control siguen enteras: las usa Workspace Compañero.)"""
+    return _puerta_dev("WORKSPACE_HUB_CHAT")
+
+
+#: Con el chat prendido (solo desarrollo), el hub se lo dice al servidor local en cada petición: así sus escrituras de la
+#: conversación directa (canal «navegador») no salen en 409 (localhost_web y el chat_del_hub del servidor).
+CABECERA_CHAT = "X-Workspace-Hub-Chat"
 
 
 def piel():
@@ -1256,29 +1367,32 @@ def _monito_en(T, s, aid):
 
 def pantalla_s1(w, h, s):
     """S-1 en el hub: la lista de sus sesiones oficiales con su monito (hub_s1.pantalla). Al abrirla, una sola
-    transición: lo de antes se apaga, el monito viaja a su lugar y las filas entran en cascada (hub_s1.entrada)."""
+    transición: lo de antes se apaga, el monito viaja a su lugar y las filas entran en cascada (hub_s1.entrada_hub).
+    Lo de antes (Inicio o H-1) y S-1 se arman una sola vez al empezar la entrada, no en cada cuadro; durante la entrada
+    S-1 va sin el resaltado del mouse (llega con el cuadro final, en menos de ½ s)."""
     import hub_s1
     v = s["s1"]
     fondo = ((s.get("datos") or {}).get("preferencias") or {}).get("fondo")
-    Tf = hub_s1.pantalla(w, h, v["d"], s.get("sobre") or "", s.get("apretado"), crudo=True)
-    edad = (s.get("t") or 0) - v["t0"]
-    if v.get("quieto") or not 0 <= edad < hub_s1.ENTRADA_S or Tf.monito is None:
-        T = P.afinar(Tf, fondo)
-    else:
-        base = dict(s, s1=None, sobre="", apretado=None)
-        try:
+    T = None
+    if not v.get("quieto"):
+        def antes():
+            base = dict(s, s1=None, sobre="", apretado=None)
             if base.get("inicio") and not base.get("seccion"):
                 import hub_inicio
                 Ti = hub_inicio.pantalla(w, h, base, crudo=True)
             else:
                 import hub_h1
                 Ti = hub_h1.pantalla(w, h, base, crudo=True)
-        except Exception:
-            Ti = None
-        a = next((b for b in s.get("agentes") or () if b["id"] == v["agente"]), v["d"]["a"])
-        T = hub_s1.entrada(Ti, Tf, dict(a, st="libre"), edad, _monito_en(Ti, base, v["agente"]) if Ti else None,
-                           fondo, {"t": s.get("t"), "anim": {}, "agentes": [dict(a, st="libre")]})
-    T.zonas = list(Tf.zonas)
+            return Ti, _monito_en(Ti, base, v["agente"])
+        a = dict(next((b for b in s.get("agentes") or () if b["id"] == v["agente"]), v["d"]["a"]), st="libre")
+        T = hub_s1.entrada_hub(v, w, h, s.get("t"), antes, lambda: hub_s1.pantalla(w, h, v["d"], crudo=True), a,
+                               fondo, {"t": s.get("t"), "anim": {}, "agentes": [a]})
+    else:
+        hub_s1.olvidar_entrada()                      # ya eligió: la imagen completa (y se suelta lo armado)
+    if T is None:
+        Tf = hub_s1.pantalla(w, h, v["d"], s.get("sobre") or "", s.get("apretado"), crudo=True)
+        T = P.afinar(Tf, fondo)
+        T.zonas = list(Tf.zonas)
     T.scroll_max, T.riel, T.lado, T.focos = 0, None, True, []
     T.geo = {"nivel": "s1", "panel": None, "franja": None, "cajon": None}
     return T
@@ -1298,6 +1412,10 @@ def pantalla_espera(w, h, texto):
 
 
 # ── el hub: lo que sabe de la conversación directa y lo que hace cada tecla ─────
+#: Cada vez que se abre S-1, su entrada lleva un número nuevo (hub_s1 arma lo de esa entrada una sola vez).
+_ENTRADAS_S1 = itertools.count(1)
+
+
 def _hilo(fn):
     threading.Thread(target=fn, name="hub-accion", daemon=True).start()
 
@@ -1380,6 +1498,9 @@ class Directo:
         # «Agregar agente» (hub_agregar): la tarjeta abierta (o creando en el fondo) y si en Inicio está al centro el
         # agente dormido del final de la fila (el que se toca para crear uno)
         self.agregar, self.ini_nuevo = None, False
+        # C3 · la bolita de Workspace Compañero (su botón en Inicio): de dónde sale su estado (None: escritorio/visible;
+        # las pruebas ponen el suyo), el último que se vio y cuándo, y si se está abriendo (la primera vez compila)
+        self.companero_fn, self.companero_e, self.companero_t, self.companero_abriendo = None, None, -1e9, False
 
     # ── lo que se lee ──
     def agente(self):
@@ -1401,9 +1522,10 @@ class Directo:
     def _trabaja(self, aid):
         return bool((self.fotos.get(aid) or {}).get("trabajando"))
 
-    def _avisar(self, texto):
+    def _avisar(self, texto, s=AVISO_S):
+        """Una línea abajo, por AVISO_S (o `s`, si es de las que no se deben perder: dura más)."""
         with self.lock:
-            self.aviso = (texto, self.reloj())
+            self.aviso = (texto, self.reloj() + max(0.0, s - AVISO_S))
 
     # ── el reposo: un hub que no está al frente no deja long-polls abiertos ──
     def actividad_ahora(self):
@@ -1707,6 +1829,7 @@ class Directo:
 
     def instantanea(self):
         """Todo lo que la pantalla necesita, de una vez (bajo el candado)."""
+        companero = self._companero_vista()           # (fuera del candado: un JSON chico, cada COMPANERO_S)
         if self.repedir:                              # la página se renovó: lo de la sección abierta, otra vez
             self.repedir = False
             kind = (self.seccion or {}).get("kind")
@@ -1786,7 +1909,8 @@ class Directo:
                     "skill_vigente": f.get("skill_vigente", SIN_REGLA),
                     "cerradas_skill": sorted(self.cerradas_skill), "s1": self._s1_vista(),
                     "guia": dict(self.guia) if self.guia else None,
-                    "agregar": agr, "ini_nuevo": self.ini_nuevo, "vecinos": len(self.d["agentes"])}
+                    "agregar": agr, "ini_nuevo": self.ini_nuevo, "vecinos": len(self.d["agentes"]),
+                    "companero": companero}
 
     def tope_scroll(self, n):
         with self.lock:
@@ -2135,7 +2259,8 @@ class Directo:
             try:
                 r = self.srv.post("/api/v2/motor", cuerpo)
             except ErrorServidor as e:
-                self._avisar(e.texto + (" Esc lo para; luego cambia de motor." if e.status == 409 else ""))
+                self._avisar(e.texto + (" Esc lo para; luego cambia de motor." if e.status == 409 and chat_del_hub()
+                                        else ""))
                 return
             if (r or {}).get("nueva") and (r or {}).get("tab"):
                 # H4-a: una sesión de su programa es de su motor: siguió en una pestaña nueva, con lo hablado
@@ -2143,7 +2268,8 @@ class Directo:
                 self._avisar("Seguí con %s en una pestaña nueva («%s»), con lo que hablaron." % (
                     fila["nombre"], r["tab"].get("nombre") or ""))
                 return
-            self._avisar("Sigue con %s: la misma conversación." % fila["nombre"])
+            self._avisar("Sigue con %s: la misma conversación." % fila["nombre"] if chat_del_hub() else
+                         "Listo: sus sesiones nuevas abren con %s." % fila["nombre"])
         self.en_fondo(hacer)
 
     # ── ^S: sus sesiones oficiales (H3), aparte de la conversación directa ──
@@ -2278,7 +2404,8 @@ class Directo:
             quieto = False
         self.s1 = {"agente": aid, "i": i, "t0": self.reloj(), "vista": "lista", "aviso": "", "confirma": None,
                    "lista": list(lista or []), "cargando": lista is None, "n_arch": None, "arch": [],
-                   "brain": a.get("brain") or "", "menu": None, "quieto": quieto, "abriendo": None}
+                   "brain": a.get("brain") or "", "menu": None, "quieto": quieto, "abriendo": None,
+                   "entrada": next(_ENTRADAS_S1)}
         self._s1_menu()
         if nueva:
             self.s1["menu"].nombre = ""
@@ -2292,6 +2419,8 @@ class Directo:
     def _cerrar_s1(self):
         self.s1 = None
         self.sobre, self.apretado = "", None
+        import hub_s1
+        hub_s1.olvidar_entrada()                      # lo armado para su entrada, si quedó a medias
 
     def _s1_items(self):
         st = self.s1
@@ -2335,7 +2464,7 @@ class Directo:
         motor = (self.fotos.get(a["id"]) or {}).get("motor") or a.get("mid")
         d = st["menu"].datos(dict(a, st="libre"), nombre_motor(motor), st["aviso"], self.ahora(), self.reloj())
         d["cargando"] = bool(st["cargando"]) and st["vista"] == "lista"
-        return {"d": d, "t0": st["t0"], "agente": st["agente"], "quieto": st["quieto"]}
+        return {"d": d, "t0": st["t0"], "agente": st["agente"], "quieto": st["quieto"], "entrada": st.get("entrada")}
 
     def _s1_leer(self, aid):
         try:
@@ -2663,9 +2792,7 @@ class Directo:
         elif p == "sk":
             slash = self._slash()
             self.barra = None
-            if resto == "pagina":
-                self._abrir_pagina()
-            elif resto == "seccion":
+            if resto == "seccion":
                 self._abrir_seccion("skills")
             elif a is not None:
                 if slash:
@@ -2782,6 +2909,21 @@ class Directo:
         self.en_fondo(hacer)
         return True
 
+    def _plan_skill_cli(self, a, nombre):
+        """Skills «Usar» con el chat del hub en pausa: una sesión nueva de su CLI oficial, con el motor elegido y la
+        skill como su primer mensaje (la activa él con usar_skill, a la vista). Solo si su motor recibe un primer
+        mensaje al abrir (skill_en_cli); si no, «Usar» no sale y aquí no se hace nada. → el plan, o None."""
+        i = self._idx(a["id"])
+        motor = (self.fotos.get(a["id"]) or {}).get("motor") or a.get("mid")
+        if i < 0 or not skill_en_cli(motor):
+            return None
+        p = P.plan({"tipo": "enviar", "agente": i, "texto": instruccion_skill(nombre)}, self.d["agentes"],
+                   motor=motor)
+        if p.get("copiar"):                          # (no pasa: skill_en_cli ya lo miró) sin copiar a escondidas
+            return None
+        p["sesion"] = nombre_skill(nombre)
+        return p
+
     def _accion_pendiente(self, a, eid, que):
         """«Seguir» / «Cerrar» de la que quedó pendiente (POST /api/v2/skill/accion, lo mismo que la página). Cerrar la
         quita de la vista al momento."""
@@ -2823,23 +2965,69 @@ class Directo:
             self._avisar("Detuve «%s»." % bonito)
         self.en_fondo(hacer)
 
-    def _abrir_pagina(self, aviso=None):
-        """La página local en el navegador (con su llave): ahí están todas sus skills. `aviso`: lo que se dice si se
-        abrió (por omisión, «La abrí en tu navegador.»)."""
-        puerto, llave = getattr(self.srv, "puerto", None), getattr(self.srv, "llave", None)
-        if getattr(self.srv, "sin_pagina", False):     # AG2-a: no hay página que abrir (la escucha reintenta sola)
-            self._avisar(_tp("puertas.hub.sin_pagina_abrir", SIN_PAGINA_ABRIR))
+    # ── C3 · la bolita de Workspace Compañero: su botón en Inicio, donde estaba «Navegador ↗» ──
+    def _companero_estado(self, forzar=False):
+        """«visible», «oculto» o «apagado» (escritorio/visible.estado: visible.json y si su app.pid vive); None si en
+        este sistema no hay Compañero (el botón no sale). Se vuelve a mirar cada COMPANERO_S, o ya con `forzar`. Nada
+        de la pantalla: ni captura ni Accesibilidad."""
+        if not forzar and self.reloj() - self.companero_t < COMPANERO_S:
+            return self.companero_e
+        e = None
+        try:
+            if self.companero_fn is not None:
+                e = self.companero_fn()
+            elif not os.environ.get("WORKSPACE_NO_COMPANERO_PROBE"):     # (la suite: nunca el de esta máquina)
+                from escritorio import visible as V
+                e = V.estado()
+        except Exception:
+            e = None
+        self.companero_e, self.companero_t = e, self.reloj()
+        return e
+
+    def _companero_vista(self):
+        """Lo que dice su botón: el estado, o «abriendo» mientras se abre (None: no hay botón)."""
+        e = self._companero_estado()
+        return "abriendo" if e is not None and self.companero_abriendo else e
+
+    def _companero_alternar(self):
+        """El botón (clic o Enter), lo mismo que `abrir.py mostrar|ocultar` (escritorio/visible.alternar): visible →
+        se esconde; oculto → se ve; apagado → se ve y se abre la app como siempre (abrir.abrir, en el fondo: la primera
+        vez compila). Su etiqueta se vuelve a mirar al terminar."""
+        from escritorio import visible as V
+        if self.companero_abriendo:
+            self._avisar("Ya estoy abriendo tu Compañero…")
             return
+        e = self._companero_estado(forzar=True)
+        if e is None:
+            self._avisar(V.texto_no_disponible())
+            return
+        if e == V.APAGADO:
+            self.companero_abriendo = True
+            # (en la Mac, la primera vez compila; en Windows su cáscara es Python: abre en segundos)
+            self._avisar("Abriendo tu Compañero (la primera vez tarda un par de minutos)…" if sys.platform == "darwin"
+                         else "Abriendo tu Compañero…")
+        dijo = []
+
+        def abrir_app():
+            import io
+            from escritorio import abrir as A
+            out = io.StringIO()                       # lo que diga abrir no va a la pantalla del hub
+            rc = A.abrir(salida=out)
+            dijo.extend(x.strip() for x in out.getvalue().splitlines() if x.strip())
+            return rc
 
         def hacer():
-            ok = False
-            if puerto and llave:
-                try:
-                    import webbrowser
-                    ok = bool(webbrowser.open("http://127.0.0.1:%d/?k=%s" % (int(puerto), llave)))
-                except Exception:
-                    ok = False
-            self._avisar((aviso or "La abrí en tu navegador.") if ok else "No pude abrir el navegador.")
+            try:
+                r = V.alternar(abrir_fn=abrir_app, actual=e)
+                texto = r.get("texto") or ""
+                if r.get("abrio") and r.get("rc") and dijo:
+                    texto = dijo[0]                   # por qué no abrió (sin Swift, no compiló…)
+            except Exception as err:
+                texto = "No pude cambiar tu Compañero (%s)." % err
+            with self.lock:
+                self.companero_abriendo = False
+                self.companero_t = -1e9               # su etiqueta, de nuevo en el siguiente cuadro
+            self._avisar(texto)
         self.en_fondo(hacer)
 
     def abrir_al_empezar(self, que):
@@ -2859,21 +3047,11 @@ class Directo:
 
     def _abrir_agregar(self, modo="crear"):
         """«+ Agregar» (las seis puertas del hub, el primer arranque y `workspace onboarding`): la tarjeta «Agregar
-        agente» en Inicio (AG4-a), que es de su propia rama: Directo.abrir_agregar(modo="crear"|"cargar"|"primera").
-        Mientras esa rama no esté en esta copia: la ventana «Nuevo agente» de la página nueva (AG8-b), y sin página una
-        línea. Nunca el formulario de antes (add_agent_tui). → None, o lo que pida la tarjeta para prestarle la
-        terminal a otro programa."""
+        agente» en Inicio (AG4-a): Directo.abrir_agregar(modo="crear"|"cargar"|"primera"). Plan v3: siempre el flujo
+        del hub (ya no cae a la página del navegador). Nunca el formulario de antes (add_agent_tui). → None, o lo que
+        pida la tarjeta para prestarle la terminal a otro programa."""
         self.barra = None
-        tarjeta = getattr(type(self), "abrir_agregar", None)
-        if callable(tarjeta):
-            return self.abrir_agregar(modo=modo)
-        if modo == "primera":                         # sin la tarjeta: Inicio vacío ya trae su «+ Agregar»
-            return None
-        if getattr(self.srv, "sin_pagina", False):
-            self._avisar(_tp("puertas.hub.agregar_sin_pagina", AGREGAR_SIN_PAGINA))
-            return None
-        self._abrir_pagina(aviso=_tp("puertas.hub.agregar_en_pagina", AGREGAR_EN_PAGINA))
-        return None
+        return self.abrir_agregar(modo=modo)
 
     def releer_agentes(self):
         """Los agentes otra vez (al volver de «Agregar agente»): el elegido sigue elegido si sigue ahí."""
@@ -3217,9 +3395,7 @@ class Directo:
         sec = self.seccion
         kind = sec["kind"]
         if kind == "encamino":                        # una sección que el hub todavía no tiene
-            if k == "enter":
-                self._abrir_pagina()
-            elif k == "esc":
+            if k in ("esc", "enter"):
                 self._cerrar_seccion()
             return None
         if sec.get("editando"):                       # el campo del nombre (Agentes)
@@ -3360,12 +3536,7 @@ class Directo:
             return self._accion_calendario(acc)
         if kind == "conexiones":
             return self._accion_conexiones(acc)
-        if kind == "ayuda" and acc == "pagina":
-            self._abrir_pagina()
-            return None
         if kind == "ayuda" and acc == "enter" and str(sec.get("sel") or "").startswith("ay:"):
-            if str(sec.get("sel")).startswith("ay:doc:"):
-                self._abrir_pagina()
             return None
         if kind == "ayuda":
             acc = (sec.get("sel") or "acc:mouse")[4:] if acc == "enter" else acc
@@ -3379,12 +3550,12 @@ class Directo:
         if kind == "skills":
             _rids, cur = self._filas_seccion()
             a = self.agente()
-            if acc == "pagina":
-                self._abrir_pagina()
-            elif acc == "detener" and a:
+            if acc == "detener" and a:
                 e = vigente_de(self.fotos.get(a["id"]), self.ahora())
                 if e:
                     self._detener_skill(a, e)
+            elif acc in ("enter", "usar") and cur and a and not chat_del_hub():
+                return self._plan_skill_cli(a, cur.split(":", 1)[1])
             elif acc in ("enter", "usar") and cur and a and "/api/v2/skill" not in self.sin_ruta:
                 nombre = cur.split(":", 1)[1]
                 if self._arrancar_skill(a, nombre):
@@ -3412,7 +3583,7 @@ class Directo:
                 tabla = (foto.get("ajustes") or {}).get("tabla") or []
                 preferencia = next((t["k"] for t in tabla
                                     if t.get("k") in ("modelo", "esfuerzo") and t.get("opciones")), None)
-                if mid == activo and preferencia and "/api/v2/ajuste" not in self.sin_ruta:
+                if mid == activo and preferencia and chat_del_hub() and "/api/v2/ajuste" not in self.sin_ruta:
                     self._abrir_seccion("ajustes")
                     self.seccion["sel"] = "aj:" + preferencia
                     return None
@@ -3504,6 +3675,9 @@ class Directo:
                     self._abrir_seccion("motores")
                     self.seccion["sel"] = "mot:" + str(mid)
                 return None
+            if acc in ("enter", "conversar") and not chat_del_hub():   # «Abrir»: sus sesiones (S-1), encima
+                self._elegir(i)
+                return self._ir_conversacion(i)
             if acc in ("enter", "conversar"):
                 self._elegir(i)
                 self._cerrar_seccion()
@@ -3880,12 +4054,24 @@ class Directo:
         self.foco = "ini:card:" + a["id"] if a else ""
 
     def _ir_conversacion(self, i):
-        """De Inicio a la conversación directa del agente `i` (brinca)."""
-        self._cerrar_menus()
-        self.inicio, self.seccion, self.ini_busca = False, None, ""
-        if 0 <= i < len(self.d["agentes"]):
-            self._elegir(i, seguir=True)
-        self.foco = "in:texto"
+        """La puerta a un agente (Enter o «Abrir ↵» en Inicio, 1-9, «resp», el Tablero, Agentes, el fin de «Agregar
+        agente»): sus sesiones con su CLI oficial (S-1: una nueva o retomar una, con el motor elegido; su programa
+        toma la terminal y al salir vuelves aquí). El chat del hub (su conversación directa) está en pausa: solo una
+        copia de desarrollo con WORKSPACE_HUB_CHAT=1 entra a él (puertas_dev.conversacion, que make-dist quita)."""
+        if chat_del_hub():
+            return __import__("puertas_dev").conversacion(self, i)
+        ag = self.d["agentes"]
+        if not 0 <= i < len(ag):
+            return None
+        if self.inicio and self.seccion is None and i != self.sel:
+            self._ini_elegir(i, 1 if i > self.sel else -1)     # su tarjeta al centro, detrás de S-1
+        return self._abrir_s1(i)
+
+    def en_conversacion(self):
+        """¿Se ve la conversación directa (el chat del hub)? Fuera de Inicio, sin sección, sin S-1, sin la tarjeta
+        «Agregar agente» y sin la guía. Con el chat en pausa, nunca (lo cuidan las pruebas de las puertas)."""
+        return not self.inicio and self.seccion is None and self.s1 is None and self.agregar is None \
+            and self.guia is None
 
     def _idx(self, aid):
         return next((i for i, b in enumerate(self.d["agentes"]) if b["id"] == aid), -1)
@@ -4333,8 +4519,8 @@ class Directo:
         return NO
 
     def _tecla_inicio(self, k):
-        """Inicio R-1: ←→ otro agente (se desliza), ↑↓ su motor, Enter conversar (o lo que necesite su motor), s sus
-        sesiones, n el navegador, Tab las secciones, escribir (o /) busca, 1-9 directo, q sale (Esc: en la tarjeta
+        """Inicio R-1: ←→ otro agente (se desliza), ↑↓ su motor, Enter abrir (S-1; o lo que necesite su motor), s sus
+        sesiones, Tab las secciones, escribir (o /) busca, 1-9 directo, q sale (Esc: en la tarjeta
         sale; en las secciones o la barra, regresa a la tarjeta; buscando, deja de buscar)."""
         import hub_inicio as I
         area = self._area_foco()
@@ -4370,9 +4556,6 @@ class Directo:
                 self._ini_tarjeta()
                 return None
             return "salir"
-        if k == "n":                                  # n: la versión del navegador (la página local)
-            self._abrir_pagina()
-            return None
         if k == "?":                                  # ?: la guía
             self._abrir_guia()
             return None
@@ -4490,7 +4673,8 @@ class Directo:
             self._cambiar_motor(a, {"id": m["id"], "nombre": m.get("nombre") or nombre_motor(m["id"])})
 
     def _ini_accion(self, i=None):
-        """Enter (o «Conversar ↵») en Inicio: su conversación si su motor está listo; si no, lo que necesita."""
+        """Enter (o «Abrir ↵») en Inicio: sus sesiones con su CLI oficial (S-1) si su motor está listo; si no, lo que
+        necesita. (Con el chat del hub, solo en desarrollo: «Conversar ↵», su conversación directa.)"""
         import hub_inicio as I
         if i is None and (self.ini_nuevo or not self.d["agentes"]):
             return self.abrir_agregar()               # Enter en el dormido: la tarjeta
@@ -4529,7 +4713,7 @@ class Directo:
         if not login or not shutil.which(login[0]):
             self._abrir_seccion("motores")
             self.seccion["sel"] = "mot:" + str(mid)
-            self._avisar("%s: su inicio de sesión está aquí (o en la página)." % nombre)
+            self._avisar("%s: su inicio de sesión está aquí." % nombre)
             return None
         try:                                          # un perfil propio que hay que preparar (Hermes): su adapter
             import importlib
@@ -4608,7 +4792,7 @@ class Directo:
         if k == "archmas":                            # los que no cabían en la fila: los siguientes
             self.ini_arch_i = getattr(self, "ini_arch_i", 0) + 1
             return None
-        if k in ("card", "conv"):                     # el monito grande o «Conversar ↵»: lo que pide su motor
+        if k in ("card", "conv"):                     # el monito grande o «Abrir ↵»: lo que pide su motor
             i = self._idx(arg)
             if i >= 0 and i != self.sel:
                 self._ini_elegir(i)
@@ -4642,8 +4826,8 @@ class Directo:
                 return self._retomar(r, i)
         elif k == "sesiones":
             self._abrir_seccion("sesiones")
-        elif k == "web":                              # «Abrir en el navegador ↗»
-            self._abrir_pagina()
+        elif k == "companero":                        # C3 · «Compañero · visible|oculto|apagado»
+            self._companero_alternar()
         elif k == "todos":
             self._abrir_seccion("agentes")
         elif k == "nuevo":
@@ -5015,9 +5199,7 @@ class Directo:
     def _clic_seccion(self, p, resto, zid):
         sec = self.seccion
         if sec["kind"] == "encamino":
-            if zid == "acc:pagina":
-                self._abrir_pagina()
-            elif zid == "sec:volver":
+            if zid == "sec:volver":
                 self._cerrar_seccion()
             return None
         if p == "sec":
@@ -5360,7 +5542,8 @@ def correr(lanzar=P._lanzar_de_verdad, teclado=None, conectar_=None, raton=None,
     pin = P.Pintor(out)
     out.write("\x1b[?1049h\x1b[?25l")
     w, h = shutil.get_terminal_size((88, 30))
-    pin.pintar(pantalla_espera(w, h, "Abriendo la conversación directa…"), colores)
+    pin.pintar(pantalla_espera(w, h, "Abriendo la conversación directa…" if chat_del_hub() else "Abriendo Workspace…"),
+               colores)
     try:
         srv = conectar_()
         agentes = agentes_de(srv) if srv is not None else None
@@ -5393,7 +5576,8 @@ def correr(lanzar=P._lanzar_de_verdad, teclado=None, conectar_=None, raton=None,
             app._avisar(HUB_VIEJO)
         if sin_pagina:
             app.conectado = False
-            app._avisar(_tp("puertas.hub.sin_pagina", SIN_PAGINA))
+            app._avisar(_tp("puertas.hub.sin_pagina", SIN_PAGINA) if chat_del_hub() else
+                        _tp("puertas.hub.sin_servidor", SIN_SERVIDOR))
         try:                                         # las variables de antes ya no hacen nada: una línea
             import puertas
             v = puertas.variables_viejas()
@@ -5403,6 +5587,9 @@ def correr(lanzar=P._lanzar_de_verdad, teclado=None, conectar_=None, raton=None,
             pass
         if aviso_idioma():                           # AG3-a: el hub todavía está solo en español (en tu idioma)
             app._avisar(aviso_idioma())
+        v = aviso_chat_en_pausa()                    # 30-nov: a quien usaba el chat del hub, una vez y la última
+        if v:
+            app._avisar(v, AVISO_CHAT_S)
         pedido = app.abrir_al_empezar(abrir)         # `workspace agentes`, `tono`… y el primer arranque
         esc = Escucha(app, conectar_)
         esc.start()
@@ -5425,6 +5612,7 @@ def correr(lanzar=P._lanzar_de_verdad, teclado=None, conectar_=None, raton=None,
             ahora = time.monotonic()
             espera = (espera_cuadro(s) if s else None) or 0.5
             if pintar or s is None or ahora - t_pinta >= espera or (w, h) != (pin.tam or (w, h)):
+                t_cuadro = time.monotonic()
                 s = app.instantanea()
                 try:
                     T = pantalla_directa(w, h, s)
@@ -5439,7 +5627,8 @@ def correr(lanzar=P._lanzar_de_verdad, teclado=None, conectar_=None, raton=None,
                 app.vista(T)
                 app.tope_scroll(T.scroll_max)
                 pin.pintar(T, colores)
-                t_pinta, espera = time.monotonic(), espera_cuadro(s) or 0.5
+                espera = espera_cuadro(s) or 0.5
+                t_pinta = t_cuadro if espera <= FINA_S else time.monotonic()
             if isinstance(pedido, dict):            # lo que pidió abrir al empezar (la tarjeta presta la terminal)
                 r, pedido = pedido, None
             else:

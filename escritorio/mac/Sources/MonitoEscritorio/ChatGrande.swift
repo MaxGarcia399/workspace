@@ -48,6 +48,8 @@ final class MensajeroGrande: NSObject, WKScriptMessageHandler {
 
 @MainActor
 final class ChatGrande: NSObject, NSWindowDelegate, WKNavigationDelegate {
+    /// El clip de la caja: abre el selector de archivos de la Mac (WKUIDelegate; la vista web no lo guarda).
+    let selector = SelectorArchivos()
     unowned let monito: Monito
     unowned let entregas: Entregas
     private(set) var panel: PanelGrande?
@@ -65,6 +67,9 @@ final class ChatGrande: NSObject, NSWindowDelegate, WKNavigationDelegate {
     /// los botones de ficha que pide su página (ficha_tocar), igual que en la burbuja con el suyo.
     var ultimoClic: ClicReal? = nil
     private var guion = false
+    /// La primera vez, la ventana ya está al frente (con el teclado) pero transparente: aparece cuando su página dice
+    /// «listo» (verse), para no enseñar un cuadro vacío.
+    private var porVerse = false
 
     init(monito: Monito, entregas: Entregas) {
         self.monito = monito
@@ -76,7 +81,8 @@ final class ChatGrande: NSObject, NSWindowDelegate, WKNavigationDelegate {
         marcoGuardado = g.marco
     }
 
-    var visible: Bool { panel?.isVisible == true }
+    /// A la vista (la que se está yendo ya cuenta como guardada: un gesto en esos 160 ms no la toma por abierta).
+    var visible: Bool { panel?.isVisible == true && !Movimiento.saliendo(panel) }
     private var ruta: String { (monito.carpetaEstado as NSString).appendingPathComponent("grande.json") }
 
     private func leerArchivo() -> [String: Any]? {
@@ -120,6 +126,7 @@ final class ChatGrande: NSObject, NSWindowDelegate, WKNavigationDelegate {
         p.backgroundColor = NSColor(srgbRed: 0x20 / 255.0, green: 0x20 / 255.0, blue: 0x24 / 255.0, alpha: 1)   // --card
         p.appearance = NSAppearance(named: .darkAqua)
         p.delegate = self
+        p.animationBehavior = .none                         // su entrada y su salida son las nuestras (Movimiento): una sola
         p.setFrame(marco, display: false)
         if monito.op.fantasma { p.alphaValue = 0.02 }          // pruebas: que nadie la vea
 
@@ -135,6 +142,7 @@ final class ChatGrande: NSObject, NSWindowDelegate, WKNavigationDelegate {
         w.autoresizingMask = [.width, .height]
         w.setValue(false, forKey: "drawsBackground")
         w.navigationDelegate = self                         // M-3: solo su página
+        w.uiDelegate = selector                             // el clip: el selector de archivos de la Mac
         caja.addSubview(w)
         p.contentView = caja
         let url = URL(fileURLWithPath: monito.op.html)
@@ -149,7 +157,7 @@ final class ChatGrande: NSObject, NSWindowDelegate, WKNavigationDelegate {
     func abrir(ver: [String]? = nil) {
         if panel == nil { armar() }
         guard let p = panel else { return }
-        let yaEstaba = p.isVisible
+        let yaEstaba = visible
         modo = "grande"
         if !yaEstaba {
             // lo que tienes enfrente, como al abrir la barra (viaja callado con tu siguiente mensaje, si lo dejas)
@@ -164,13 +172,32 @@ final class ChatGrande: NSObject, NSWindowDelegate, WKNavigationDelegate {
             // pruebas: casi invisible, sin tomar el teclado ni los clics de quien está usando la Mac
             p.ignoresMouseEvents = true
             p.orderFrontRegardless()
+        } else if lista {
+            // aparece desde el nido (si se estaba yendo, regresa desde donde iba; ya a la vista, nada se vuelve a animar)
+            Movimiento.entrar(p, desde: monito.nidoActual, grande: true) { p.makeKeyAndOrderFront(nil) }
+            if let w = web { p.makeFirstResponder(w) }
+            correr("WSM.mic.enfocar()")
         } else {
+            // la primera vez su página aún no se pinta: al frente (el teclado ya es suyo) pero transparente; aparece al
+            // decir «listo» (verse), o a los 0.8 s si no dice nada
+            if !yaEstaba { p.alphaValue = 0 }
             p.makeKeyAndOrderFront(nil)
             if let w = web { p.makeFirstResponder(w) }
             correr("WSM.mic.enfocar()")
+            porVerse = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.verse() }
         }
         guardarEstado()
+        monito.ventanasCambiaron()                     // las marcas de un recorrido no se quedan encima de la ventana
         if !yaEstaba { anotar("abierta \(Int(p.frame.width))×\(Int(p.frame.height))") }
+    }
+
+    /// La primera vez: su página ya se pintó (o se acabó la espera), la ventana aparece desde el nido.
+    private func verse() {
+        guard porVerse else { return }
+        porVerse = false
+        guard let p = panel, p.isVisible, !Movimiento.saliendo(p) else { return }
+        Movimiento.entrar(p, desde: monito.nidoActual, grande: true, espera: 0.03) {}
     }
 
     /// Se esconde (no se destruye: al volver está como la dejaste) y queda anotado cómo vuelve al llamarlo: `modo`
@@ -179,14 +206,16 @@ final class ChatGrande: NSObject, NSWindowDelegate, WKNavigationDelegate {
     func esconder(vuelve como: String) {
         let antes = modo
         modo = como == "chico" ? "chico" : "grande"
-        let estaba = panel?.isVisible == true
+        let estaba = visible
+        porVerse = false
         if estaba, let p = panel { marcoGuardado = p.frame }
         if estaba || modo != antes { guardarEstado() }
         guard estaba else {
             if modo != antes { monito.js("typeof WSM!=='undefined'&&WSM.modo('\(modo)')") }     // la burbuja, al día
             return
         }
-        panel?.orderOut(nil)
+        // se va hacia el nido (Movimiento.sale) y luego fuera; si la llaman mientras se va, regresa desde donde iba
+        if let p = panel { Movimiento.salir(p, hacia: monito.nidoActual, grande: true) { p.orderOut(nil) } }
         monito.js("typeof WSMEntregas!=='undefined'&&WSMEntregas.grandeFuera&&WSMEntregas.grandeFuera(false,'\(modo)')")
         anotar("guardada (\(modo))")
     }
@@ -245,10 +274,15 @@ final class ChatGrande: NSObject, NSWindowDelegate, WKNavigationDelegate {
             let c = cola
             cola = []
             c.forEach { correr($0) }
+            if let b = monito.borradoresJS { correr(b) }       // C4: los borradores (lo que escribiste en la burbuja)
             // junto5 · lo que la app solo le decía a la burbuja: las fichas que esperan (su columna «Te esperan») y la voz
             if let f = monito.bandeja?.publicado { correr(f) }
+            // A2 · quién puede hacer cosas y en qué modo (lo decide el agente: la píldora «Callado | Míralo» ya no se pinta)
+            if let d = monito.actuar?.disponibleJS { correr(d) }
+            monito.bandeja?.modos.publicar()
             monito.voz?.saludar()
             if guion { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in self?.correrGuion() } }
+            verse()                                          // la primera vez: ya pintada, aparece
         case "grande":
             // sus botones: «─ Minimizar» y Esc (todo se guarda), «⤡ Chico» (a la burbuja). Decide Monito.gesto.
             if (d["abierto"] as? Bool) == true { monito.gesto(.agrandar) }
@@ -307,7 +341,7 @@ final class ChatGrande: NSObject, NSWindowDelegate, WKNavigationDelegate {
 
     func cerrar() {
         if let p = panel, p.isVisible { marcoGuardado = p.frame; guardarEstado() }
-        panel?.orderOut(nil)
+        Movimiento.deGolpe(panel) { panel?.orderOut(nil) }        // al cerrar la app: de una vez
     }
 
     // MARK: pruebas (--guion y --foto): lo que pinta la ventana, a un PNG; y su parte del guion

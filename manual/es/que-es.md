@@ -18,7 +18,9 @@ Agente = identidad + cerebro + motor
 
 - **Configura y abre tus motores oficiales**, con tu cuenta. El motor sigue siendo el que
   habla con el modelo.
-- El **hub**, para elegir un agente y hablarle con una tecla.
+- El **hub**, para elegir un agente y abrirlo con una tecla en el programa oficial de su motor.
+- **Workspace Compañero**, una app de escritorio (Mac y Windows) para pedirle cosas a tus
+  agentes sin dejar lo que haces ([Tu Compañero](hub.md#tu-compañero)).
 - Le da a cada agente su memoria al arrancar, para que no empiece de cero cada vez.
 - Te deja **cambiar de motor** sin rehacer al agente.
 - Se **revisa y repara solo** (`workspace doctor`) y se **actualiza solo**.

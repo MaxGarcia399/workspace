@@ -4,11 +4,14 @@ zenith/hub-h1 y nunca entra a main.
 
 El hub abre en Inicio (R-1, elegido el 19-nov, sin «Ahora»: «solo es información»), con la pasada minimalista H1-a
 «Menos ruido» (21-nov): se quitó contenido, no la piel.
-  · arriba, «❯ workspace» y cuatro fichas iguales: ⌕ Buscar / (escribe o /), Navegador ↗ (n), ? Guía (?) y ✕;
+  · arriba, «❯ workspace» y sus fichas: ⌕ Buscar / (escribe o /), ? Guía (?) y ✕; donde hay Compañero (hoy, la
+    Mac), entre Buscar y Guía su botón «Compañero · visible|oculto|apagado» (C3, plan v3: va donde estaba «Navegador
+    ↗»; un clic esconde, enseña o abre su bolita);
   · la tarjeta del elegido: su monito grande (←→ trae al de al lado, que llega deslizándose), su nombre y estado, y su
     motor en una caja con ▲▼ (↑↓ o un clic lo cambia; la caja destella). Si el motor elegido no está listo, no se
     cambia: Enter hace lo que necesita («Iniciar sesión ↵»…). Los de al lado, más chicos, con ‹ ›; todos en
-    cuadritos sobre el borde de abajo («2 / 17»). Debajo van «Conversar ↵» y «Sesiones s»;
+    cuadritos sobre el borde de abajo («2 / 17»). Debajo van «Abrir ↵» (sus sesiones con su CLI oficial, S-1; con el
+    chat del hub, solo en desarrollo, «Conversar ↵») y «Sesiones s»;
   · las secciones en UNA fila de fichas (Tab), con una sola señal: «!» en Motores si alguno no está listo (sus
     partes se abren desde cada sección, o buscándolas);
   · la línea de abajo con las teclas de lo que tiene el foco.
@@ -165,28 +168,35 @@ def estado_motor(m):
     return "!", corto(D.limpio(m.get("estado_texto") or e or "no está listo"), 18), WARN
 
 
+def abrir_o_conversar():
+    """(etiqueta, palabra) de lo que hace Enter con un motor listo: «Abrir» (S-1, sus sesiones con su CLI oficial) o,
+    con el chat del hub (solo desarrollo: WORKSPACE_HUB_CHAT=1), «Conversar» (su conversación directa)."""
+    return ("Conversar", "conversar") if D.chat_del_hub() else ("Abrir", "abrir")
+
+
 def accion(s, a):
-    """Lo que hace Enter con su motor: (etiqueta del botón, palabra de la línea de abajo, clave)."""
+    """Lo que hace Enter con su motor: (etiqueta del botón, palabra de la línea de abajo, clave). La clave «conv» es
+    abrir sus sesiones (S-1; con el chat del hub de desarrollo, su conversación)."""
     if a.get("nuevo"):                                # el dormido: la tarjeta «Agregar agente»
         return _ta("agregar.dormido.boton", "+ Agregar"), _ta("agregar.k.despertar", "despertar"), "agregar"
     mid = motor_de(s, a)
     ms = motores(s)
     m = next((x for x in ms or () if x.get("id") == mid), None)
     if ms is None or m is None or usable(m):
-        return "Conversar", "conversar", "conv"
+        return abrir_o_conversar() + ("conv",)
     e = m.get("estado")
     if e == "sin_sesion" or m.get("sesion") is False:
         return "Iniciar sesión", "iniciar sesión", "login"
     if e == "no_instalado" or m.get("instalado") is False:
         return "Cómo instalarlo", "cómo instalarlo", "instalar"
     if sesion_sin_saber(m):
-        return "Conversar", "conversar", "conv"
+        return abrir_o_conversar() + ("conv",)
     return "Revisarlo", "revisarlo", "revisar"
 
 
 def sesion_sin_saber(m):
     """¿Instalado y sin saber todavía si tiene sesión (su comando oficial no respondió, o se está revisando)? Eso no
-    bloquea: Enter conversa y, si de verdad falta la sesión, lo dice su motor al abrir (portón del primer mensaje, PC,
+    bloquea: Enter abre (o conversa) y, si de verdad falta la sesión, lo dice su motor al abrir (portón del primer mensaje, PC,
     23-nov: OpenCode con su servicio en segundo plano no responde `auth list`)."""
     return bool(m) and m.get("instalado") is not False and m.get("sesion") is None \
         and m.get("estado") in ("instalado", "verificando")
@@ -229,12 +239,38 @@ def destella(s):
 # ── las piezas de R-1 «Selección» ─────────────────────────────────────────────
 #: Las fichas de arriba, de derecha a izquierda: (id, etiqueta, corta, más corta).
 FICHAS = (("bar:salir", " ✕ ", " ✕ ", " ✕ "), ("bar:guia", " ? Guía ", " ? Guía ", " ? "),
-          ("ini:web", " Navegador ↗ ", " ↗ ", " ↗ "), ("ini:buscar", " ⌕ Buscar  / ", " ⌕ / ", " ⌕ "))
+          ("ini:buscar", " ⌕ Buscar  / ", " ⌕ / ", " ⌕ "))
+#: C3 · el botón de la bolita de Workspace Compañero, donde estaba «Navegador ↗» (plan v3: Workspace queda en CLI y
+#: Compañero, sin la página del navegador). Solo donde hay Compañero: hoy, la Mac (en Windows no sale).
+#: Por su estado (s["companero"], de hub_directo: visible.json y si la app corre), su punto y su color: ● se ve,
+#: ○ escondida (la app sigue abierta), ◌ la app no corre (un clic la abre) o se está abriendo.
+COMPANERO = {"visible": ("●", "visible", OK), "oculto": ("○", "oculto", C["tx2"]),
+             "apagado": ("◌", "apagado", C["tx3"]), "abriendo": ("◌", "abriendo…", WARN)}
+
+
+def ficha_companero(estado):
+    """(id, etiqueta, corta, más corta) del botón «Compañero · visible|oculto|apagado», o None si no hay Compañero."""
+    if estado not in COMPANERO:
+        return None
+    g, txt, _c = COMPANERO[estado]
+    return ("ini:companero", " Compañero · %s " % txt, " %s %s " % (g, txt), " %s " % g)
+
+
+def fichas(s):
+    """Las fichas de arriba, de derecha a izquierda: FICHAS y, si hay Compañero, su botón entre ? Guía y ⌕ Buscar
+    (donde estaba «Navegador ↗»)."""
+    f = ficha_companero(s.get("companero"))
+    out = list(FICHAS)
+    if f:
+        out.insert([x[0] for x in out].index("bar:guia") + 1, f)
+    return out
 
 
 def cabecera(L, s, w, compacta=False):
-    """H1-a: la marca y, a la derecha, cuatro fichas iguales (⌕ Buscar /, Navegador ↗, ? Guía, ✕); buscando, la de
-    buscar se abre y enseña lo que llevas. Si no caben, sus etiquetas cortas."""
+    """H1-a: la marca y, a la derecha, sus fichas iguales (⌕ Buscar /, ? Guía, ✕) y, donde hay Compañero, su botón
+    entre Buscar y Guía, donde estaba «Navegador ↗» (C3: «Compañero · visible|oculto|apagado»; un clic la esconde, la
+    enseña o la abre); buscando, la de buscar se abre y enseña lo que llevas. Si no caben, sus etiquetas cortas; si ni
+    así, sin el botón del Compañero."""
     T = L.T
     H.area(L, 1, 0, w - 2, 3, P1, foco_a=B.agente(s) if s.get("foco_area") == "barra" else None)
     a = B.agente(s)
@@ -243,20 +279,28 @@ def cabecera(L, s, w, compacta=False):
     q = s.get("ini_busca") or ""
     buscando = bool(q) or bool(s.get("ini_buscando"))
     nada = buscando and (busca(s) or ("",))[0] == "nada"
-    for k in (1, 2, 3):
-        labs = [f[k] for f in FICHAS]
+    todas = fichas(s)
+    pruebas = [(k, todas) for k in (1, 2, 3)] + ([(3, list(FICHAS))] if len(todas) > len(FICHAS) else [])
+    for k, fs in pruebas:
+        labs = [f[k] for f in fs]
+        ib = [f[0] for f in fs].index("ini:buscar")
         if buscando:                                  # buscar, abierta: lo que llevas (y «nada» si nada coincide)
-            labs[3] = " ⌕ %s " % corto(q, 18) + "  " + ("nada " if nada else "")
-            labs[3] = labs[3] + " " * max(0, 16 - W(labs[3]))
+            labs[ib] = " ⌕ %s " % corto(q, 18) + "  " + ("nada " if nada else "")
+            labs[ib] = labs[ib] + " " * max(0, 16 - W(labs[ib]))
         if w - 3 - sum(W(x_) + 3 for x_ in labs) >= xl:
             break
     xr = w - 3
-    for (rid, _l1, _l2, _l3), lab in zip(FICHAS, labs):
+    for (rid, _l1, _l2, _l3), lab in zip(fs, labs):
         xr -= W(lab) + 2
         hov = L.reg(xr, 0, W(lab) + 2, 3, rid)
         abierta = rid == "ini:buscar" and buscando
         fondo = P4 if L.apr(rid) else (P3 if (hov or abierta) else P2)
         B.ficha(T, xr, 1, lab, fondo, P1, C["tx"] if (hov or abierta) else C["tx2"], abierta)
+        if rid == "ini:companero":                    # su punto (y su palabra) del color de su estado
+            g, txt, col = COMPANERO[s.get("companero")]
+            seg = txt if k == 1 else (g + " " + txt if k == 2 else g)
+            i = lab.rindex(seg)
+            T.put(xr + 1 + W(lab[:i]), 1, seg, col, False, fondo)
         if abierta:
             T.put(xr + 2, 1, "⌕", a["c"], True, fondo)
             T.put(xr + 4 + W(corto(q, 18)), 1, "▏", a["c"], False, fondo)
@@ -355,8 +399,10 @@ def nota_motor(s, a):
         return "! ", WARN, "%s no está listo · Enter: revisarlo" % nom
     m = next((x for x in motores(s) or () if x.get("id") == motor_de(s, a)), None)
     if k == "conv" and m is not None and not usable(m) and sesion_sin_saber(m):
-        return "! ", WARN, "%s: no pude revisar su sesión · Enter: conversar" % nom
+        return "! ", WARN, "%s: no pude revisar su sesión · Enter: %s" % (nom, verbo)
     if 0 <= _edad(s, a, "motor") < 4.0:
+        if not D.chat_del_hub():
+            return "✓ ", OK, "Sus sesiones nuevas abren con %s" % nom
         return "✓ ", OK, "%s usará %s desde su siguiente mensaje" % (a["n"], nom)
     return None
 
@@ -384,7 +430,7 @@ def medidas(w, nv):
 def escenario(L, s, w, cy, nv):
     """La tarjeta del elegido (R-1): su monito grande (se desliza al cambiar), su nombre y estado, su motor como
     selector, los de al lado más chicos con ◀ ▶ y los agentes en cuadritos sobre el borde de abajo. Las acciones
-    «Conversar ↵» (o lo que necesite su motor) y «Sesiones s» quedan debajo de la tarjeta.
+    «Abrir ↵» (o lo que necesite su motor) y «Sesiones s» quedan debajo de la tarjeta.
     → la fila siguiente a lo dibujado."""
     T = L.T
     ag = s["agentes"]
@@ -572,7 +618,7 @@ def teclas_area(s):
     if s.get("ini_busca") or s.get("ini_buscando"):
         r = busca(s)
         enter = {"seccion": "la abre", "sub": "la abre"}.get((r or ("",))[0], "—")
-        if r and r[0] == "agente":                    # lo que hará con su motor: conversar, iniciar sesión…
+        if r and r[0] == "agente":                    # lo que hará con su motor: abrir, iniciar sesión…
             enter = accion(s, (s.get("agentes") or [])[r[1]])[1]
         return [("Enter", enter), ("⌫", "borra"), ("Esc", "deja de buscar")]
     if area == "secciones":
@@ -580,7 +626,7 @@ def teclas_area(s):
     if area == "agentes":
         ag = s.get("agentes") or []
         a = ag[s.get("sel") or 0] if ag else None
-        verbo = accion(s, a)[1] if a else "conversar"
+        verbo = accion(s, a)[1] if a else abrir_o_conversar()[1]
         if a and a.get("nuevo"):
             return [("←→", "agente"), ("Enter", verbo), ("s", _ta("agregar.dormido.cargar", "Ya tengo uno").lower()),
                     ("Tab", "secciones"), ("?", "guía")]
@@ -663,8 +709,8 @@ def pantalla(w, h, s, crudo=False):
 
 # ── «en camino»: una sección que el hub todavía no tiene ──────────────────────
 def en_camino(L, s, x, y, w, h, cual):
-    """Una pantalla clara (y honesta) de una sección que la terminal todavía no tiene: su línea de ahora (de verdad),
-    que viene en camino, y «Abrir la página ↗» (ahí sí está)."""
+    """Una pantalla clara (y honesta) de una sección que la terminal todavía no tiene: su línea de ahora (de verdad)
+    y que viene en camino (Esc o «⌂ Inicio» regresan)."""
     T = L.T
     sec = next((x_ for x_ in SECCIONES if x_[0] == cual), (cual, cual.capitalize(), "·", False))
     a = B.agente(s)
@@ -677,11 +723,10 @@ def en_camino(L, s, x, y, w, h, cual):
     if txt:
         T.put(cx + 3, cy + 2, corto(txt, cw - 6), a["c"] if col == "agente" else (col or C["tx2"]), False, P1)
     yy = cy + 4
-    for ln in D.envolver([("Esta sección todavía no está en el hub de la terminal. Mientras, la tienes completa en "
-                           "la página.", C["tx2"], False)], cw - 6)[:3]:
+    for ln in D.envolver([("Esta sección todavía no está en el hub de la terminal: viene en camino.", C["tx2"],
+                           False)], cw - 6)[:3]:
         D._linea(T, cx + 3, yy, ln, cx + cw - 3)
         yy += 1
-    B.boton(L, s, cx + 3, cy + 7, "Abrir la página ↗", "acc:pagina", P1, foco=True, wmin=24, a=a)
     lab = " ⌂ Inicio  Esc "
     hb = L.reg(cx + cw - 3 - W(lab) - 2, cy + 8, W(lab) + 2, 1, "sec:volver")
     B.ficha(T, cx + cw - 3 - W(lab) - 2, cy + 8, lab, P3 if hb else P2, P1, C["tx"] if hb else C["tx2"])

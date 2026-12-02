@@ -8,8 +8,12 @@
      · La tarjeta de encargo: la arma la app (lo que pediste, el archivo de verdad, la plantilla, lo que puede y dónde
        queda); aquí solo se pinta, con [Encargar] [Mejor aquí, corto] [No]. Con «Encargar» se vuelve su avance.
      · El toque: el nido brinca, un globito «<agente> terminó · archivo» [Ver] y un número en el nido.
-     · El chat grande (⤢): el mismo chat en grande, con tus agentes a un lado y «Te esperan» y «Entregas» al otro
-       (ronda 2, bloque G). Solo cuando lo abres; no se cierra solo.
+     · El chat grande (⤢): el mismo chat en grande. Una sola fila arriba (tu agente, «Ir al minichat» y «Más»); la
+       plática se queda con la ventana y «Te esperan», «Entregas» y «Encargos» salen de «Más» en un cajón (plan v2,
+       front U). Solo cuando lo abres; no se cierra solo.
+     · C1 · cada tarjeta lleva su ORIGEN ({canal, agente, conv}): la de una respuesta de la plática, el del Compañero
+       ('escritorio'); la de un encargo, el de ese encargo ('escritorio-trabajo'). «Pedir cambios», reintentar,
+       responder y permitir lo mandan; sin origen no sale nada y se dice (antes se adivinaba por la ruta).
      · Los botones de la barra según lo que tienes enfrente (texto seleccionado, un archivo, una página, nada).
    Todo sale por el `host` de la burbuja (la app o el puente): nada se abre desde aquí.
    Movimiento: cada pieza tiene UN dueño de su animación (su clase: entra/sale); lo que cambia de alto lo desliza
@@ -26,7 +30,7 @@ var WSMEntregas = (function () {
     refs: {},            // ref (propuesta o «pedir cambios») → id del encargo
     siguiendo: [],       // ids (propuesta o encargo) que se ven en la burbuja del elegido
     botones: null, plantillas: [], frente: { tipo: 'nada' }, menuBarra: '', pendiente: null,
-    grande: { abierto: false, listo: false, col: false }, historial: {}, lista: {},
+    grande: { abierto: false, listo: false, plegar: null, pide: false, angosto: false, mas: false }, historial: {}, lista: {},
     toque: null, esperan: {}, zonasK: ''
   };
   var ESTADO_TXT = { en_cola: 'en fila · empieza en cuanto pueda', trabajando: 'trabajando en segundo plano',
@@ -62,6 +66,10 @@ var WSMEntregas = (function () {
   function nodo(t, c, txt) { var e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; }
   function boton(c, txt, fn) { var b = nodo('button', c, txt); b.onclick = function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); fn(b); }; return b; }
   function acomodar(fn) { try { WSM.acomodar(fn); } catch (e) { fn(); } }
+  /* el lenguaje de movimiento (20_escritorio.js: WSM.MOV): lo que sale, 160 ms (lo chico, 140), acelerando */
+  function mov() { try { return WSM.MOV || {}; } catch (e) { return {}; } }
+  function msSale(chica) { var m = mov(); return (chica ? m.saleChica || 140 : m.sale || 160) + 60; }
+  function cruce(n) { var m = mov(); return n.animate([{ opacity: 1 }, { opacity: 0 }], { duration: m.saleChica || 140, easing: m.cae || 'ease-in', fill: 'forwards' }); }
   function quitar(n, ms, fn) { try { WSM.salir(n, ms, fn); } catch (e) { fn(); } }
   function entra(n) { try { if (n && n.animate && !WSM.quieto() && typeof n.offsetHeight === 'number') { n.classList.remove('entra'); void n.offsetWidth; n.classList.add('entra'); } } catch (e) { } }
   /* la imagen de una miniatura, encima de sí misma, desvaneciéndose (la nueva aparece debajo: sin brinco) */
@@ -70,16 +78,28 @@ var WSMEntregas = (function () {
       var im = null; [].slice.call(mini.children || []).forEach(function (x) { if (x.tagName === 'IMG' && !im) im = x; });
       if (!im || !im.animate || WSM.quieto()) return;
       var g = im.cloneNode(true); g.className = 'wsm-cruce'; mini.appendChild(g);
-      var a = g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: 'ease-out', fill: 'forwards' });
+      var a = cruce(g);
       a.onfinish = function () { g.remove(); };
     } catch (e) { }
   }
-  function fantasma(n) { try { if (n && n.animate && !WSM.quieto() && n.cloneNode && n.parentNode) { var g = n.cloneNode(true); g.classList.remove('entra'); g.classList.add('wsm-fantasma'); g.style.left = n.offsetLeft + 'px'; g.style.top = n.offsetTop + 'px'; g.style.width = n.offsetWidth + 'px'; n.parentNode.appendChild(g); var a = g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: 'forwards' }); a.onfinish = function () { g.remove(); }; } } catch (e) { } }
+  function fantasma(n) { try { if (n && n.animate && !WSM.quieto() && n.cloneNode && n.parentNode) { var g = n.cloneNode(true); g.classList.remove('entra'); g.classList.add('wsm-fantasma'); g.style.left = n.offsetLeft + 'px'; g.style.top = n.offsetTop + 'px'; g.style.width = n.offsetWidth + 'px'; n.parentNode.appendChild(g); var a = cruce(g); a.onfinish = function () { g.remove(); }; } } catch (e) { } }
   function s() { return WSM.s; }
   function ag(id) { var l = (s() && s().agentes) || []; for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
   function nombre(id) { var a = ag(id); return a ? a.n : id; }
   function enApp() { return document.documentElement.classList.contains('wsm-app'); }
   function clave(a, r) { return a + '|' + r; }
+  /* C1 · un origen bien formado ({canal, agente, conv}) o null */
+  function origenBueno(o, agente) {
+    if (!o || typeof o !== 'object' || !o.canal) return null;
+    return { canal: String(o.canal).slice(0, 40), agente: String(o.agente || agente || '').slice(0, 80), conv: String(o.conv || '').slice(0, 120) };
+  }
+  /* el de un encargo: el suyo; uno de antes (sin origen, F4) sigue en la conversación de trabajo del Compañero */
+  function origenEnc(e, agente) {
+    return origenBueno(e && e.origen_conv, agente) || { canal: CANAL_T, agente: agente || (e && e.agente_) || '', conv: '' };
+  }
+  var CANAL_T = 'escritorio-trabajo';
+  var SIN_ORIGEN_T = 'No salió: no sé de qué conversación es esta entrega. Pídelo desde la plática donde salió.';
+  var SIN_CLIC_T = 'No salió: para encargarlo, dale clic tú a «Encargar».';
   function ext(r) { var m = /\.([A-Za-z0-9]{1,8})$/.exec(String(r || '')); return m ? m[1].toLowerCase() : ''; }
   function base(r) { return String(r || '').split(/[\\/]/).pop() || r; }
   function tam(b) { b = +b || 0; return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b ? b + ' B' : ''; }
@@ -101,8 +121,6 @@ var WSMEntregas = (function () {
     var caja = null; [].slice.call((r.barra && r.barra.children) || []).forEach(function (c) { if (/wsm-caja/.test(c.className)) caja = c; });
     if (caja && r.barra.insertBefore) { r.barra.insertBefore(R.botones, caja); r.barra.insertBefore(R.menuB, caja); }
     else if (r.barra) { r.barra.appendChild(R.botones); r.barra.appendChild(R.menuB); }
-    R.insignia = nodo('b', 'wsm-insignia'); R.insignia.hidden = true;
-    if (r.nido) r.nido.appendChild(R.insignia);
     R.toque = nodo('div', 'wsm-toque'); R.toque.hidden = true;
     if (r.raiz) r.raiz.appendChild(R.toque);
     R.grande = nodo('div', 'wsm-grande'); R.grande.hidden = true;
@@ -126,11 +144,12 @@ var WSMEntregas = (function () {
     return false;
   }
 
-  /* ---------- la tarjeta de una entrega ---------- */
-  function tarjeta(x, agente) {
+  /* ---------- la tarjeta de una entrega ----------
+     `origen` (C1): de dónde salió ({canal, agente, conv}); se queda con la tarjeta aunque cambies de agente o de vista */
+  function tarjeta(x, agente, origen) {
     var k = clave(agente, x.ruta), c = S.cartas[k];
-    if (c) return c.n;
-    c = S.cartas[k] = { agente: agente, ruta: x.ruta, titulo: x.titulo || '', info: null, img: '', menu: '' };
+    if (c) { if (!c.origen) c.origen = origenBueno(origen, agente); return c.n; }
+    c = S.cartas[k] = { agente: agente, ruta: x.ruta, titulo: x.titulo || '', info: null, img: '', menu: '', origen: origenBueno(origen, agente) };
     c.n = nodo('div', 'wsm-ent');
     c.arr = nodo('div', 'wsm-ent-arr');                       /* lo que se toma para arrastrar: miniatura y nombre */
     c.mini = nodo('div', 'wsm-ent-mini');
@@ -172,8 +191,9 @@ var WSMEntregas = (function () {
     }
     if (!c.chips.firstChild) {
       c.chips.appendChild(boton('chip p', 'Abrir', function () { pedir(c, 'abierto', { op: 'entrega_abrir', agente: c.agente, ruta: cual(c), modo: 'abrir' }); }));
-      c.chips.appendChild(boton('chip', 'Vista rápida', function () { pedir(c, 'vista', { op: 'entrega_vista', agente: c.agente, ruta: cual(c) }); }));
-      c.chips.appendChild(boton('chip', 'Mandar a…', function (b) { menu(c, 'mandar', b); }));
+      /* (solo-mac: en Windows todavía no están, y no se enseñan: 17_windows.css. «⋯» sí: copiar y enseñarlo en su carpeta) */
+      c.chips.appendChild(boton('chip solo-mac', 'Vista rápida', function () { pedir(c, 'vista', { op: 'entrega_vista', agente: c.agente, ruta: cual(c) }); }));
+      c.chips.appendChild(boton('chip solo-mac', 'Mandar a…', function (b) { menu(c, 'mandar', b); }));
       c.chips.appendChild(boton('chip wsm-mas', '⋯', function (b) { menu(c, 'mas', b); }));
       c.chips.children[2].setAttribute('aria-haspopup', 'true');
     }
@@ -187,6 +207,14 @@ var WSMEntregas = (function () {
   }
   /* la ruta que enseña ahora (la versión elegida) */
   function cual(c) { return (c.info && c.info.actual) || c.ruta; }
+  /* la tarjeta de una entrega de ese agente por su ruta (la que pidió, la que enseña o la que dio la página) */
+  function cartaDe(agente, ruta) {
+    for (var k in S.cartas) {
+      var c = S.cartas[k];
+      if (c.agente === agente && (c.ruta === ruta || cual(c) === ruta || (c.info && c.info.ruta === ruta))) return c;
+    }
+    return null;
+  }
   function alEntrega(ev) {
     var c = S.cartas[clave(ev.agente, ev.ruta)];
     if (!c) { var g = S.porRuta && S.porRuta[clave(ev.agente, ev.ruta)]; if (g) g(ev); return; }
@@ -216,6 +244,10 @@ var WSMEntregas = (function () {
         ['Compartir…', 'AirDrop, Mensajes, Notas…', function () { pedir(c, 'compartir', { op: 'entrega_compartir', agente: c.agente, ruta: ruta, rect: r }); }],
         ['Pásaselo a otro agente…', 'Lo trabaja en su conversación', function () { elegirAgente(c); }],
         ['Copiar el archivo', 'Para pegarlo donde quieras', function () { pedir(c, 'copiado', { op: 'entrega_copiar', agente: c.agente, ruta: ruta }); }]
+      ] : typeof WSMWin !== 'undefined' && WSMWin.es() ? [
+        /* Windows (F2): lo que ya está; «Guardar en…» todavía no */
+        ['Copiar el archivo', '', function () { pedir(c, 'copiado', { op: 'entrega_copiar', agente: c.agente, ruta: ruta }); }],
+        ['Mostrar en el Explorador', '', function () { pedir(c, 'revelado', { op: 'entrega_abrir', agente: c.agente, ruta: ruta, modo: 'revelar' }); }]
       ] : [
         ['Copiar el archivo', '', function () { pedir(c, 'copiado', { op: 'entrega_copiar', agente: c.agente, ruta: ruta }); }],
         ['Mostrar en Finder', '', function () { pedir(c, 'revelado', { op: 'entrega_abrir', agente: c.agente, ruta: ruta, modo: 'revelar' }); }],
@@ -255,12 +287,15 @@ var WSMEntregas = (function () {
     };
     host({ op: 'entrega', agente: c.agente, ruta: ruta });
   }
-  /* «Pedir cambios»: la v2 en la misma tarjeta (un encargo con la base; la página nombra la versión nueva) */
+  /* «Pedir cambios»: la v2 en la misma tarjeta (un encargo con la base; la página nombra la versión nueva), con el
+     origen de la tarjeta (C1). Sin origen no sale nada: la tarjeta lo dice. → true si salió, 'sin_origen' si no */
   function pedirCambio(c, t) {
+    if (!c.origen) { c.cambio = { ref: '', texto: t, id: '', fallo: SIN_ORIGEN_T }; acomodar(function () { pintarHaciendo(c); }); return 'sin_origen'; }
     var ref = 'c' + Math.random().toString(36).slice(2, 10);
     c.cambio = { ref: ref, texto: t, id: '' };
-    host({ op: 'encargar', agente: c.agente, pedido: t, base: cual(c), ref: ref });
+    host({ op: 'encargar', agente: c.agente, pedido: t, base: cual(c), ref: ref, origen_conv: c.origen });
     acomodar(function () { pintarHaciendo(c); });
+    return true;
   }
   function otroCambio(c) {
     acomodar(function () {
@@ -274,28 +309,65 @@ var WSMEntregas = (function () {
   }
   function pintarHaciendo(c) {
     var e = c.cambio && c.cambio.id ? encargo(c.agente, c.cambio.id) : null, ver = !!c.cambio;
-    var k = ver ? [c.cambio.texto, e && e.estado, e && e.pasos && e.pasos.i].join('|') : '';
+    var vivo_ = e && e.estado === 'trabajando' && !e.pasos ? vivoTxt(e) : '';
+    var pide_ = e && e.estado === 'necesita' ? JSON.stringify(e.permiso || e.pregunta || null) + (S.siguiendo.indexOf(e.id) < 0 ? '' : '|aparte') : '';
+    var k = ver ? [c.cambio.texto, e && e.estado, e && e.pasos && e.pasos.i, c.cambio.fallo || '', vivo_, pide_].join('|') : '';
     if (c.hace._k === k) return;
     if (!c.hace.hidden && c.hace.firstChild && (!ver || (e && e.estado === 'listo'))) fantasma(c.hace);
     c.hace._k = k; c.hace.textContent = ''; c.hace.hidden = !ver;
     if (!ver) return;
+    if (c.cambio.fallo) { c.hace.appendChild(nodo('small', 'wsm-mal', String(c.cambio.fallo).slice(0, 200))); return; }
     if (e && e.estado === 'listo') {
       /* la versión nueva: la que pidió la página (destino) o una del mismo archivo (…_v3.md); nunca otro archivo que
          el agente haya enseñado de paso (lo encontró la prueba en vivo: la tarjeta se cambiaba a otra entrega) */
       var tronco = function (r) { return base(r).replace(/\.[^.]+$/, '').replace(/_v\d+$/i, '').toLowerCase(); };
       var nueva = (e.archivos || []).filter(function (a) { return a.ruta === e.destino; })[0]
         || (e.archivos || []).filter(function (a) { return tronco(a.ruta) === tronco(cual(c)) && a.ruta !== cual(c); })[0];
-      c.cambio = null; c.deEncargo = true;
+      c.cambio = null;
       visto(c.agente, e.id);
       if (nueva) { c.hace.hidden = true; verVersion(c, nueva.ruta); return; }
-      c.hace.hidden = false; c.hace.appendChild(nodo('small', null, 'Terminó sin una versión nueva de este archivo. En la página ves qué hizo.'));
+      c.hace.hidden = false; c.hace.appendChild(nodo('small', null, 'Terminó sin una versión nueva de este archivo.'));
       return;
     }
     var v = c.info && c.info.version ? c.info.version + 1 : 2;
     var t = e && (e.estado === 'error' || e.estado === 'interrumpido' || e.estado === 'parado')
       ? 'No salió la v' + v + ' (' + ESTADO_TXT[e.estado] + ').' : 'Haciendo la v' + v + ' · «' + c.cambio.texto + '»';
     c.hace.appendChild(barras(e && e.pasos, !e || e.estado !== 'trabajando'));
-    c.hace.appendChild(nodo('small', null, t));
+    c.hace.appendChild(nodo('small', null, e && e.estado === 'necesita' ? 'La v' + v + ' · «' + c.cambio.texto + '» te necesita:' : t));
+    if (vivo_) c.hace.appendChild(nodo('small', 'vivo', vivo_));
+    /* Greptile 4.6 · si te necesita, su pregunta o sus botones de permiso, aquí mismo (es lo que ves: la tarjeta cuenta
+       como a la vista y no te toca aparte). Revisión r2: si ese encargo también va en su propia tarjeta (se siguió
+       aparte), sus botones salen solo allá: nunca dos juegos para el mismo permiso */
+    if (e && e.estado === 'necesita' && S.siguiendo.indexOf(e.id) < 0) pintarNecesita(c.hace, e, c.agente);
+  }
+  /* 2 · el avance de respaldo, aunque su agente no cuente sus pasos (reportar_avance): lo que se sabe y nada más —
+     cuánto lleva, la herramienta que usa (si el puente la sabe) o lo que va escribiendo. Sin pasos inventados. */
+  function minutos(e) { var v = e && e.vivo; return v && +v.desde ? Math.max(0, Math.floor((Date.now() / 1000 - (+v.desde)) / 60)) : -1; }
+  function vivoTxt(e, chico) {
+    var v = e && e.vivo, m = minutos(e);
+    if (!v) return 'Empezando…';
+    var t = (chico ? 'trabajando · ' : 'Trabajando · ') + (m < 1 ? 'menos de 1 min' : m + ' min');
+    if (v.hace) t += ' · ' + (chico ? v.hace.charAt(0).toLowerCase() + v.hace.slice(1) : v.hace);
+    else if ((v.escritos || []).length) t += ' · ya escribió ' + v.escritos.map(function (n) { return '«' + n + '»'; }).join(', ');
+    return t;
+  }
+  function trabajanSinPasos() {
+    for (var a in S.encargos) if ((S.encargos[a] || []).some(function (e) { return e.estado === 'trabajando' && !e.pasos; })) return true;
+    return false;
+  }
+  /* mientras alguno trabaja sin contar sus pasos, «Trabajando · N min» se pone al día cada 30 s (solo se vuelve a
+     pintar lo que cambió: las claves llevan el minuto) */
+  function relojVivo() {
+    if (S.relojVivo || !trabajanSinPasos()) return;
+    S.relojVivo = setTimeout(function () {
+      S.relojVivo = null;
+      if (!trabajanSinPasos()) return;
+      var conCambio = []; for (var k in S.cartas) if (S.cartas[k].cambio) conCambio.push(S.cartas[k]);
+      acomodar(function () { conCambio.forEach(pintarHaciendo); if (hay()) pintarEncs(); });
+      if (S.grande.abierto) pintarGrande();
+      relojVivo();
+    }, 30000);
+    try { if (S.relojVivo && S.relojVivo.unref) S.relojVivo.unref(); } catch (x) { }
   }
   function barras(p, quieto) {
     var b = nodo('div', 'barras' + (quieto ? ' quieto' : '')), n = p ? p.n : 3, i = p ? p.i : 0;
@@ -348,8 +420,8 @@ var WSMEntregas = (function () {
         var n = (ag(elegido.id) || {}).encargo;
         if (bloqueado(n, elegido.elige)) return;                 /* sin elegir su nivel, no se pasa */
         var ref = 'x' + Math.random().toString(36).slice(2, 10), op;
-        if (c) op = { op: 'pasar', agente: c.agente, a: elegido.id, ruta: cual(c), nota: nota.value.trim(), ref: ref };
-        else if (S.frente.adjunto) op = { op: 'pasar', agente: s().elegido, a: elegido.id, ruta: S.frente.adjunto, nota: nota.value.trim(), ref: ref };
+        if (c) op = { op: 'pasar', agente: c.agente, a: elegido.id, ruta: cual(c), nota: nota.value.trim(), ref: ref, origen_conv: c.origen || origenEnc(null, c.agente) };
+        else if (S.frente.adjunto) op = { op: 'pasar', agente: s().elegido, a: elegido.id, ruta: S.frente.adjunto, nota: nota.value.trim(), ref: ref, origen_conv: { canal: 'escritorio', agente: s().elegido, conv: '' } };
         else op = { op: 'pasar_frente', agente: s().elegido, a: elegido.id, nota: nota.value.trim(), ref: ref };
         if (n) conNivel(op, n, elegido.elige);
         S.pasando = { ref: ref, a: elegido.id, cont: cont, carta: c };
@@ -375,20 +447,67 @@ var WSMEntregas = (function () {
     setTimeout(function () { if (p.carta) p.carta.menu = ''; acomodar(function () { p.cont.textContent = ''; p.cont.hidden = true; }); }, 3500);
   }
 
-  /* ---------- la tarjeta de encargo (la arma la app) y su avance ---------- */
+  /* ---------- la tarjeta de encargo (la arma la app) y su avance ----------
+     Llega la propuesta: en el chat si lo ves en ese agente; si no, su ficha junto al nido con «Encargar» y «Ahora no»
+     (la arma la app; el chat no se abre y no sale dos veces). Sin la app, un globito que la enseña en el chat. */
   function propuesta(d) {
     if (!d || !d.id) return;
     S.propuestas[d.id] = d;
-    seguir(d.id);
     try { var m = WSM.mono(); if (m && !WSM.quieto()) { m.salta(.7); if (m.signo) m.signo('pregunta', { donde: 'der', esc: .8 }); } } catch (e) { }
-    abrirGlobo();
+    var va = 'chat';
+    try { va = WSM.donde('propuesta', d.agente); } catch (e) { }
+    if (va === 'chat') { seguir(d.id); abrirGlobo(); return; }
+    if (va === 'ficha') { d.enFicha = true; try { WSM.pide('propuesta', d.agente, true, false, d.id); } catch (e) { } return; }
+    var ver_ = function () { verPropuesta(d.id); };
+    toque({ clave: 'pide:' + d.agente, agente: d.agente, tipo: 'necesita', titulo: nombre(d.agente) + ' te propone un encargo',
+      sub: d.pedido || '', clic: ver_, chips: [['Ver', ver_, true]] });
   }
-  function decidir(id, d) {
+  /* la app la puso en su ficha junto al nido (si) o la regresa al chat («Verla en el chat»): en UN lugar a la vez */
+  function enFicha(id, si) {
+    var p = S.propuestas[id]; if (!p) return;
+    p.enFicha = !!si;
+    if (si) {
+      var i = S.siguiendo.indexOf(id); if (i >= 0) S.siguiendo.splice(i, 1);
+      var n = S.nodos[id]; delete S.nodos[id];
+      if (n && n.parentNode) n.remove();
+      afinar();
+    } else seguir(id);
+    acomodar(pintarEncs);
+  }
+  /* «Verla en el chat» (su ficha) o el globito sin la app: el chat, en ese agente, con su tarjeta (lo abres TÚ) */
+  function verPropuesta(id) {
+    var p = S.propuestas[id]; if (!p) return;
+    p.enFicha = false; seguir(id);
+    try { WSM.abrirChat(p.agente); } catch (e) { }
+    acomodar(pintarEncs); alFondo();
+  }
+  /* pasó su tiempo (la herramienta del agente ya no espera): la tarjeta lo dice; si la apruebas, igual se hace */
+  function vencio(id) { var p = S.propuestas[id]; if (!p || p.vencio) return; p.vencio = true; acomodar(pintarEncs); }
+  /* dejaste de ver el chat de ese agente (lo cerraste o te fuiste a otro): sus propuestas sin decidir pasan a su ficha,
+     dobladas. No se quedan invisibles (antes: sin ficha ni número, hasta rendirse a los 70 s) */
+  function alDejarDeVer(agente) {
+    S.siguiendo.slice().forEach(function (id) {
+      var p = S.propuestas[id];
+      if (!p || p.agente !== agente || p.enFicha || p.encargando || p.decidiendo) return;
+      var ok = false;
+      try { ok = WSM.pide('propuesta', agente, true, true, id); } catch (e) { }
+      if (ok) { recadoALaApp(p); enFicha(id, true); }
+    });
+  }
+  /* lo que le corregiste al pedido en su tarjeta va con ella a su ficha: «Encargar» desde la ficha manda ESO, no el de
+     antes (la app lo guarda y repinta la ficha). Sin tocarlo, nada. Revisión r2 (1.3): volver al texto original también
+     viaja, y vacío también (la app vuelve al pedido original): la ficha enseña siempre lo último que escribiste */
+  function recadoALaApp(p) {
+    if (!p.editable || !S.editados || S.editados[p.id] == null) return;
+    host({ op: 'encargo_recado', id: p.id, pedido: recado(p).trim().slice(0, 1000) });
+  }
+  function decidir(id, d, b) {
     var p = S.propuestas[id]; if (!p) return;
     if (d === 'encargar' && bloqueado(p.nivel, p.elige)) return;     /* sin elegir su nivel, Encargar no hace nada */
     if (d === 'encargar' && p.editable && !recado(p).trim()) return;  /* sin recado, tampoco */
-    p.decidiendo = d;
+    p.decidiendo = d; p.error = '';
     var op = { op: 'encargo_decidir', id: id, decision: d };
+    if (b) op.r = rect(b);           /* el marco del botón: la app de Windows comprueba que tu clic fue sobre él */
     if (d === 'encargar' && p.nivel) conNivel(op, p.nivel, p.elige);
     if (d === 'encargar' && p.editable) op.pedido = recado(p).trim().slice(0, 1000);
     host(op);
@@ -425,6 +544,9 @@ var WSMEntregas = (function () {
   }
   function decidido(d) {
     var p = S.propuestas[d.id]; if (!p) return;
+    /* la app no vio el clic de una persona sobre el botón (un clic de mentira, o del teclado): no salió; la tarjeta
+       vuelve a esperar el tuyo */
+    if (d.sin_clic) { p.decidiendo = null; p.error = SIN_CLIC_T; acomodar(pintarEncs); return; }
     p.decision = d.decision;
     if (d.decision === 'encargar') { p.encargando = true; acomodar(pintarEncs); return; }
     dejar(d.id);
@@ -435,7 +557,16 @@ var WSMEntregas = (function () {
     if (ev.ok && ev.id) S.refs[ev.ref] = ev.id;
     var p = S.propuestas[ev.ref];
     if (p) {
-      if (!ev.ok) { p.error = ev.texto || 'No salió.'; p.encargando = false; acomodar(pintarEncs); return; }
+      if (!ev.ok) { p.error = ev.error === 'sin_origen' ? SIN_ORIGEN_T : ev.texto || 'No salió.'; p.encargando = false; acomodar(pintarEncs); return; }
+      /* 1-dic · un cambio pedido en la plática (encargar con base): la v2 sale en la MISMA tarjeta de la anterior, como
+         con «Más corto»; la propuesta se va. Sin esa tarjeta a la mano, su avance como cualquier encargo. */
+      var cb = p.base ? cartaDe(p.agente, p.base) : null;
+      if (cb) {
+        cb.cambio = { ref: ev.ref, texto: recado(p) || p.pedido || '', id: ev.id };
+        dejar(ev.ref);
+        acomodar(function () { pintarHaciendo(cb); });
+        return;
+      }
       var n = S.nodos[ev.ref]; delete S.nodos[ev.ref]; S.nodos[ev.id] = n;
       var i = S.siguiendo.indexOf(ev.ref); if (i >= 0) S.siguiendo[i] = ev.id; else seguir(ev.id);
       delete S.propuestas[ev.ref];
@@ -446,12 +577,17 @@ var WSMEntregas = (function () {
     for (var k in S.cartas) {                                 /* un «Pedir cambios» de esa tarjeta */
       var c = S.cartas[k];
       if (c.cambio && c.cambio.ref === ev.ref) {
-        if (!ev.ok) { c.cambio.fallo = ev.texto || 'No salió.'; }
+        if (!ev.ok) { c.cambio.fallo = ev.error === 'sin_origen' ? SIN_ORIGEN_T : ev.texto || 'No salió.'; }
         else c.cambio.id = ev.id;
         acomodar(function () { pintarHaciendo(c); });
         return;
       }
     }
+  }
+  /* la tarjeta de una entrega cuyo «Pedir cambios» (o cambio pedido en la plática) es el encargo `id`, o null */
+  function cartaDelCambio(agente, id) {
+    for (var k in S.cartas) { var c = S.cartas[k]; if (c.agente === agente && c.cambio && c.cambio.id === id) return c; }
+    return null;
   }
   function encargo(agente, id) { var l = S.encargos[agente] || []; for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
   function buscar(id) { for (var a in S.encargos) { var e = encargo(a, id); if (e) return e; } return null; }
@@ -468,7 +604,7 @@ var WSMEntregas = (function () {
   function visibles() {
     var el_ = s() ? s().elegido : '';
     return S.siguiendo.filter(function (id) {
-      var p = S.propuestas[id]; if (p) return p.agente === el_;
+      var p = S.propuestas[id]; if (p) return p.agente === el_ && !p.enFicha;
       var e = buscar(id); return e ? e.agente_ === el_ : (S.enCurso && S.enCurso[id] && S.enCurso[id].agente === el_);
     });
   }
@@ -527,13 +663,14 @@ var WSMEntregas = (function () {
     var ch = nodo('div', 'chips');
     if (p.encargando) ch.appendChild(nodo('small', 'wsm-ok', 'Se lo paso para que lo haga en segundo plano…'));
     else (p.botones || []).forEach(function (b) {
-      var e = boton('chip' + (b[2] ? ' p' : ''), b[0], function () { decidir(p.id, b[1]); });
+      var e = boton('chip' + (b[2] ? ' p' : ''), b[0], function (el_) { decidir(p.id, b[1], el_); });
       if (b[1] === 'encargar') e._enc = true;
       if (p.decidiendo || (b[1] === 'encargar' && (bloqueado(p.nivel, p.elige) || (p.editable && !recado(p).trim())))) e.disabled = true;
       ch.appendChild(e);
     });
     n.appendChild(ch);
     if (p.nota) n.appendChild(nodo('small', 'nota', p.nota));
+    if (p.vencio && !p.encargando) n.appendChild(nodo('small', 'nota', 'Ya no te espera: si lo encargas, lo hace en segundo plano y te aviso al terminar.'));
   }
   function clasesEn(n, c) {
     var out = [];
@@ -547,9 +684,45 @@ var WSMEntregas = (function () {
     [[2, 1, 5, 1], [2, 2, 1, 2], [6, 2, 1, 2], [1, 4, 7, 4]].forEach(function (r) { var q = document.createElementNS(NS, 'rect'); q.setAttribute('x', r[0]); q.setAttribute('y', r[1]); q.setAttribute('width', r[2]); q.setAttribute('height', r[3]); sv.appendChild(q); });
     return sv;
   }
+  /* lo que te pide un encargo que te necesita: su permiso con sus botones, o su pregunta (con sus opciones o para
+     contestarla aquí). En su tarjeta de avance y, Greptile 4.6, en la de la entrega anterior cuando es un cambio
+     que va ahí (antes esa solo pintaba el avance: la pregunta y los botones no salían) */
+  function pintarNecesita(n, e, agente) {
+    var q = e.permiso || e.pregunta || {};
+    /* 1-dic · lo que pide de más que no marcaste (un comando, internet): una línea clara, y solo esta vez o no */
+    var extra = e.permiso && { comandos: 'correr un comando', internet: 'usar internet' }[e.permiso.extra];
+    n.appendChild(nodo('p', 'pide', extra ? 'Para seguir necesita ' + extra + ' (no lo marcaste en el encargo): ' + (e.permiso.corto || e.permiso.texto || '')
+      : e.permiso ? (e.permiso.texto || 'Quiere usar una de sus herramientas.') : (q.texto || '')));
+    var ch2 = nodo('div', 'chips');
+    if (e.permiso) (e.permiso.opciones || ['permitir', 'negar']).forEach(function (o) {
+      var t = o === 'permitir_turno' ? ((e.permiso.grupo && e.permiso.grupo.texto) || 'Sí, y lo parecido en este trabajo')
+        : extra && o === 'permitir' ? 'Sí, solo esta vez' : { permitir: 'Permitir', permitir_siempre: 'Siempre', negar: 'No' }[o] || o;
+      ch2.appendChild(boton('chip' + (o === 'permitir' ? ' p' : ''), t, function (b) {
+        (clasesEn(ch2, 'chip') || []).forEach(function (x) { x.disabled = true; });
+        b.textContent = o === 'negar' ? 'Listo, no lo hará' : 'Listo, le di permiso';
+        host({ op: 'encargo_permiso', agente: agente, id: e.permiso.id, decision: o, origen_conv: origenEnc(e, agente) });
+      }));
+    });
+    else if ((q.opciones || []).length) q.opciones.forEach(function (o, i) { ch2.appendChild(boton('chip' + (i ? '' : ' p'), o, function (b) { b.disabled = true; host({ op: 'encargo_responder', agente: agente, id: q.id, texto: o, origen_conv: origenEnc(e, agente) }); })); });
+    else {
+      /* sin opciones: le contestas aquí mismo (antes era «Ver en la página») */
+      var resp = nodo('input', 'wsm-in'); resp.placeholder = 'Tu respuesta…'; resp.maxLength = 1000;
+      var contestar = function (b) {
+        var v = String(resp.value || '').trim(); if (!v) return;
+        if (b) b.disabled = true;
+        host({ op: 'encargo_responder', agente: agente, id: q.id, texto: v, origen_conv: origenEnc(e, agente) });
+      };
+      resp.addEventListener('keydown', function (tecla) { if (tecla.key === 'Enter' && String(resp.value || '').trim()) { tecla.preventDefault(); contestar(null); } });
+      n.appendChild(resp);
+      ch2.appendChild(boton('chip p', 'Contestar', contestar));
+    }
+    n.appendChild(ch2);
+    if (e.permiso) n.appendChild(nodo('small', 'nota', 'Lo pide mientras trabaja en tu encargo' + (e.permiso.leyo_archivo ? ' después de leer «' +
+      e.permiso.leyo_archivo + '» (lo escribieron otros)' : '') + '. Solo pasa si tú lo eliges.'));
+  }
   function pintarEncargo(n, id) {
     var e = buscar(id), c = S.enCurso && S.enCurso[id];
-    var k = 'e|' + JSON.stringify(e || c || {});
+    var k = 'e|' + JSON.stringify(e || c || {}) + '|' + minutos(e);
     if (n._k === k) return;
     n._k = k; n.textContent = ''; n.className = 'wsm-enc' + (e && e.estado === 'necesita' ? ' necesita' : '');
     var estado = e ? e.estado : 'en_cola', agente = e ? e.agente_ : c.agente;
@@ -561,40 +734,22 @@ var WSMEntregas = (function () {
     if (estado === 'trabajando' || estado === 'en_cola') {
       var ps = nodo('div', 'wsm-pasos'); ps.appendChild(barras(e && e.pasos, estado === 'en_cola'));
       var p = e && e.pasos;
-      ps.appendChild(nodo('small', null, p ? 'Paso ' + Math.min(p.i + 1, p.n) + ' de ' + p.n + (p.texto ? ' · ' + p.texto : '') : estado === 'en_cola' ? 'Empieza en cuanto termine lo que está haciendo' : 'Empezando…'));
+      ps.appendChild(nodo('small', null, p ? 'Paso ' + Math.min(p.i + 1, p.n) + ' de ' + p.n + (p.texto ? ' · ' + p.texto : '') : estado === 'en_cola' ? 'Empieza en cuanto termine lo que está haciendo' : vivoTxt(e)));
       n.appendChild(ps);
       var ch = nodo('div', 'chips');
-      ch.appendChild(boton('chip', 'Ver en la página', function () { host({ op: 'ver_pagina', agente: agente }); }));
-      ch.appendChild(boton('chip', 'Parar', function (b) { b.disabled = true; host({ op: 'encargo', agente: agente, id: id, accion: 'parar' }); }));
+      ch.appendChild(boton('chip', 'Parar', function (b) { b.disabled = true; host({ op: 'encargo', agente: agente, id: id, accion: 'parar', origen_conv: origenEnc(e, agente) }); }));
       n.appendChild(ch);
       n.appendChild(nodo('small', 'nota', 'Puedes cerrar esto y seguir con lo tuyo: te toco cuando termine.'));
     } else if (estado === 'necesita') {
-      var q = e.permiso || e.pregunta;
-      n.appendChild(nodo('p', 'pide', e.permiso ? (e.permiso.texto || 'Quiere usar una de sus herramientas.') : (q.texto || '')));
-      var ch2 = nodo('div', 'chips');
-      if (e.permiso) (e.permiso.opciones || ['permitir', 'negar']).forEach(function (o) {
-        var t = o === 'permitir_turno' ? ((e.permiso.grupo && e.permiso.grupo.texto) || 'Sí, y lo parecido en este trabajo')
-          : { permitir: 'Permitir', permitir_siempre: 'Siempre', negar: 'No' }[o] || o;
-        ch2.appendChild(boton('chip' + (o === 'permitir' ? ' p' : ''), t, function (b) {
-          (clasesEn(ch2, 'chip') || []).forEach(function (x) { x.disabled = true; });
-          b.textContent = o === 'negar' ? 'Listo, no lo hará' : 'Listo, le di permiso';
-          host({ op: 'encargo_permiso', agente: agente, id: e.permiso.id, decision: o });
-        }));
-      });
-      else if ((q.opciones || []).length) q.opciones.forEach(function (o, i) { ch2.appendChild(boton('chip' + (i ? '' : ' p'), o, function (b) { b.disabled = true; host({ op: 'encargo_responder', agente: agente, id: q.id, texto: o }); })); });
-      else ch2.appendChild(boton('chip', 'Ver en la página', function () { host({ op: 'ver_pagina', agente: agente }); }));
-      n.appendChild(ch2);
-      if (e.permiso) n.appendChild(nodo('small', 'nota', 'Lo pide mientras trabaja en tu encargo' + (e.permiso.leyo_archivo ? ' después de leer «' +
-        e.permiso.leyo_archivo + '» (lo escribieron otros)' : '') + '. Solo pasa si tú lo eliges.'));
+      pintarNecesita(n, e, agente);
     } else {
       if (e && e.resumen) n.appendChild(nodo('p', 'res', e.resumen));
       if (e && e.error) n.appendChild(nodo('small', 'wsm-mal', e.error));
-      (e && e.archivos || []).forEach(function (a) { n.appendChild(tarjeta(a, agente)); S.cartas[clave(agente, a.ruta)].deEncargo = true; });
-      if (estado === 'listo' && !(e.archivos || []).length) n.appendChild(nodo('small', 'nota', 'Terminó, pero no dejó un archivo. En la página ves qué hizo.'));
+      (e && e.archivos || []).forEach(function (a) { n.appendChild(tarjeta(a, agente, origenEnc(e, agente))); });
+      if (estado === 'listo' && !(e.archivos || []).length) n.appendChild(nodo('small', 'nota', 'Terminó, pero no dejó un archivo.'));
       var ch3 = nodo('div', 'chips');
-      if (estado !== 'listo') ch3.appendChild(boton('chip p', 'Reintentar', function (b) { b.disabled = true; host({ op: 'encargo', agente: agente, id: id, accion: 'reintentar' }); }));
-      ch3.appendChild(boton('chip', 'Ver en la página', function () { host({ op: 'ver_pagina', agente: agente }); }));
-      n.appendChild(ch3);
+      if (estado !== 'listo') ch3.appendChild(boton('chip p', 'Reintentar', function (b) { b.disabled = true; host({ op: 'encargo', agente: agente, id: id, accion: 'reintentar', origen_conv: origenEnc(e, agente) }); }));
+      if (ch3.firstChild) n.appendChild(ch3);
       if (e && !e.visto && !(S.vistoLocal || {})[id]) visto(agente, id);
     }
   }
@@ -617,6 +772,7 @@ var WSMEntregas = (function () {
     pintarInsignia();
     if (hay() || R.encs && R.encs.firstChild) acomodar(pintarEncs);
     if (S.grande.abierto) pintarGrande();
+    relojVivo();
   }
   /* ¿ya lo estás viendo? (su tarjeta en la burbuja abierta, o el «Pedir cambios» de una tarjeta a la vista) */
   function aLaVista(id) {
@@ -628,13 +784,37 @@ var WSMEntregas = (function () {
     return false;
   }
   /* «ya lo viste»: a la página y aquí mismo (el número del nido no espera a la vuelta de la foto) */
-  function visto(agente, id) { S.vistoLocal = S.vistoLocal || {}; S.vistoLocal[id] = 1; host({ op: 'encargo', agente: agente, id: id, accion: 'visto' }); }
-  function pendientes() {
+  function visto(agente, id) { S.vistoLocal = S.vistoLocal || {}; S.vistoLocal[id] = 1; host({ op: 'encargo', agente: agente, id: id, accion: 'visto' }); pintarInsignia(); }
+  /* lo que te tocó con un globito y no has visto: los encargos que terminaron o te necesitan, y las respuestas que
+     llegaron con el chat cerrado (30-nov). Va al número del nido y al puntito de la barra de menú (op «toques»). */
+  function toques() {
     var n = 0;
     var v = S.vistoLocal || {};
     for (var a in S.encargos) (S.encargos[a] || []).forEach(function (e) { if ((e.estado === 'listo' && !e.visto && !v[e.id]) || e.estado === 'necesita') n++; });
+    for (var x in (S.sinLeer || {})) if (S.sinLeer[x]) n++;
+    return n;
+  }
+  function pendientes() {
+    var n = toques();
     for (var k in S.esperan) if (S.esperan[k]) n++;           /* lo de otros que te espera (A0: su tarjeta de OK) */
     return n;
+  }
+  /* su respuesta llegó con su chat cerrado (si) o ya la viste: +1 / −1 en el número */
+  function sinLeer(agente, si) {
+    S.sinLeer = S.sinLeer || {};
+    if (!agente || !!S.sinLeer[agente] === !!si) return;
+    if (si) S.sinLeer[agente] = 1; else delete S.sinLeer[agente];
+    pintarInsignia();
+  }
+  /* abriste el chat en ese agente: su respuesta ya está leída y sus globitos se van */
+  function leido(agente) { sinLeer(agente, false); cerrarToque('listo:' + agente); cerrarToque('pide:' + agente); }
+  /* la app cuenta los toques en el puntito de la barra de menú (también con el Compañero escondido). Solo la burbuja. */
+  function avisarToques() {
+    var n = toques();
+    if (n === (S.toquesN || 0)) return;
+    S.toquesN = n;
+    try { if (WSM.enVentana()) return; } catch (e) { }
+    host({ op: 'toques', n: n });
   }
   /* lo que no es un encargo y te espera (A0: la tarjeta de OK de la app abierta) suma al MISMO número del nido */
   function cuenta(clave, espera) {
@@ -644,20 +824,10 @@ var WSMEntregas = (function () {
     pintarInsignia();
   }
   function pintarInsignia() {
+    avisarToques();
     if (S.grande.abierto) pintarGrande();                  /* «Te esperan» y los números de la tira, al día */
-    var I = R.insignia; if (!I) return;
-    var n = pendientes(), t = n > 9 ? '9+' : String(n);
-    if (!n) {                                 /* se va desvaneciéndose (antes se apagaba de golpe) */
-      if (I.hidden || I._sale) return;
-      quitar(I, 200, function () { I.hidden = true; });
-      return;
-    }
-    var volvio = !!I._sale;
-    if (volvio) I._sale();
-    if (I.textContent === t && !I.hidden && !volvio) return;
-    var era = I.hidden || volvio;
-    I.textContent = t; I.hidden = false;
-    if (era) entra(I);
+    /* (1-dic) ya no hay numerito sobre el nido: se encimaba con la animación del estado del monito. La cuenta sigue: va a
+       la barra de menú (avisarToques) y a «Te esperan» de la ventana grande. */
   }
   /* EL toque (uno solo para todo lo que te llama: un encargo que terminó o te necesita, y lo de actuar de A0 —su OK y
      su aviso tranquilo—): el brinco del monito según qué es, el globito junto al nido y el número. Nunca toma el
@@ -670,7 +840,8 @@ var WSMEntregas = (function () {
     } catch (x) { }
   }
   /* d: {clave, agente, tipo: 'termino'|'necesita'|'aviso' (sin brinco), titulo, sub, chips: [[texto, fn, primario]],
-         ensayo (lavanda), largo (el texto se parte en renglones), ms (lo que se queda; el ratón encima lo detiene)} */
+         clic (un clic en el globito), ensayo (lavanda), largo (el texto se parte en renglones), ms (lo que se queda; el
+         ratón encima lo detiene)} */
   function toque(d) {
     if (!R.toque || !d) return;
     S.toque = { clave: String(d.clave || ''), agente: d.agente || '' };
@@ -685,7 +856,7 @@ var WSMEntregas = (function () {
     if (ya && largo !== !!d.largo && !WSM.quieto()) {
       S.toqueSig = d;
       clearTimeout(S.relojToque);
-      quitar(T, 240, function () {
+      quitar(T, msSale(true), function () {
         T.hidden = true; T.textContent = '';
         var x = S.toqueSig; S.toqueSig = null;
         if (x) toque(x);
@@ -694,7 +865,9 @@ var WSMEntregas = (function () {
     }
     var a = ag(d.agente) || { c: d.color || '#b9a3ff' };
     var vieja = ya ? T.firstChild : null, anchoVieja = vieja ? vieja.offsetWidth : 0;
-    var cuerpo = nodo('div', 'in' + (d.largo ? ' largo' : '') + (d.ensayo ? ' ensayo' : ''));
+    var cuerpo = nodo('div', 'in' + (d.largo ? ' largo' : '') + (d.ensayo ? ' ensayo' : '') + (d.clic ? ' clic' : ''));
+    /* un clic en el globito (fuera de sus botones y su ×) hace lo de su botón principal: abre esa conversación */
+    if (typeof d.clic === 'function') cuerpo.onclick = function () { d.clic(); };
     var pt = nodo('i', 'pt'); pt.style.setProperty('--c', a.c); cuerpo.appendChild(pt);
     var tx = nodo('div', 'tx'); tx.appendChild(nodo('b', null, String(d.titulo || ''))); if (d.sub) tx.appendChild(nodo('small', null, String(d.sub))); cuerpo.appendChild(tx);
     var ch = nodo('div', 'chips');
@@ -723,18 +896,37 @@ var WSMEntregas = (function () {
       vieja.style[lado.v === 'arriba' ? 'top' : 'bottom'] = '0px';
       vieja.style.pointerEvents = 'none';
       T.appendChild(vieja);
-      var a = vieja.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: 'ease-out', fill: 'forwards' });
+      var a = cruce(vieja);
       a.onfinish = function () { vieja.remove(); };
     } catch (e) { }
   }
-  function dormirToque() { clearTimeout(S.relojToque); S.relojToque = setTimeout(cerrarToque, S.toqueMs || 15000); }
+  function dormirToque() {
+    clearTimeout(S.relojToque);
+    /* 4 · con el Compañero escondido nadie lo ve: espera a que lo muestres (y ahí corre su tiempo) */
+    if (S.escondido) return;
+    S.relojToque = setTimeout(cerrarToque, S.toqueMs || 15000);
+  }
+  /* 4 · la app esconde (si) o vuelve a mostrar el Compañero (WSMEntregas.escondido): lo que te tocó mientras no estaba
+     (un encargo que terminó o te necesita) sigue en su globito al volver, y entonces corre su tiempo. El número ya iba
+     al puntito de la barra de menú (op «toques»). */
+  function escondido(si) {
+    si = !!si;
+    if (S.escondido === si) return;
+    S.escondido = si;
+    if (si) { clearTimeout(S.relojToque); return; }
+    if (R.toque && !R.toque.hidden) { entra(R.toque); dormirToque(); }
+  }
+  try {
+    if (typeof document !== 'undefined' && document.addEventListener)
+      document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && S.escondido) escondido(false); });
+  } catch (x) { }
   /* el de un encargo: «Eco terminó · Comparativo_v1.xlsx» [Ver] */
   function tocar(agente, e) {
     var arch = (e.archivos || [])[0], necesita = e.estado === 'necesita';
     toque({ clave: 'encargo:' + e.id, agente: agente, tipo: necesita ? 'necesita' : 'termino',
       titulo: nombre(agente) + (necesita ? ' te necesita' : ' terminó'),
       sub: necesita ? (e.titulo || '') : arch ? base(arch.ruta) : (e.titulo || ''),
-      chips: [['Ver', function () { ver(agente, e.id); }, true]] });
+      clic: function () { ver(agente, e.id); }, chips: [['Ver', function () { ver(agente, e.id); }, true]] });
   }
   /* sin clave: el que esté; con clave: solo si el que está es ese (lo de otro no se cierra) */
   function cerrarToque(clave) {
@@ -743,30 +935,35 @@ var WSMEntregas = (function () {
     clearTimeout(S.relojToque);
     var T = R.toque; if (!T || T.hidden) return;
     S.toque = null;
-    quitar(T, 240, function () { T.hidden = true; T.textContent = ''; });
+    quitar(T, msSale(true), function () { T.hidden = true; T.textContent = ''; });
   }
   /* [Ver]: el agente, su encargo en la burbuja (ya visto) */
   function ver(agente, id) {
     cerrarToque();
     /* el chat grande está en su ventana: se ve allá (la app lo trae al frente y le pasa cuál) */
     if (s().fuera) { host({ op: 'grande', abierto: true, ver: [agente, id] }); return; }
-    if (S.grande.abierto && S.grande.col) { S.grande.col = false; pintarGrande(); }      /* se ve en la plática */
+    if (S.grande.abierto) cerrarMenus();                   /* se ve en la plática: lo que la tapa (Más, la columna encima), fuera */
     var g = WSM.piezas().globo, otro = s().elegido !== agente;
     function mostrar() {
-      seguir(id);
+      /* revisión r2 (4.6): un cambio que va en la tarjeta de su entrega se ve AHÍ, con su pregunta o sus botones de
+         permiso; seguirlo además como encargo aparte pintaba los mismos botones dos veces (un solo permiso) */
+      var cc = cartaDelCambio(agente, id);
+      if (!cc) seguir(id);
       try { if (s().elegido !== agente) WSM.elegir(agente, true); } catch (e) { }
       var e = encargo(agente, id);
       if (e && e.estado === 'listo') visto(agente, id);
-      abrirGlobo();
+      abrirGlobo(true);
+      if (cc && cc.n) aLaVistaN(cc.n);
     }
     /* de otro agente con la burbuja abierta: la de antes sale entera y luego entra la suya (sin cambiar su contenido
-       de golpe a medio camino); lo que te pide algo no se esconde (cerrarGlobo lo deja) */
-    if (otro && g && !g.hidden && !S.grande.abierto && !(s().permiso || s().pregunta)) {
+       de golpe a medio camino; lo que te pedía algo pasa a su ficha) */
+    if (otro && g && !g.hidden && !S.grande.abierto) {
       try { WSM.cerrarGlobo(true); } catch (e) { }
       setTimeout(mostrar, WSM.quieto() ? 0 : 280);
     } else mostrar();
   }
-  function abrirGlobo() { try { WSM.pintarGlobo(); } catch (e) { } acomodar(pintarEncs); alFondo(); }
+  /* `abre`: tu clic ([Ver]); sin él, solo se pinta lo que ya ves (el chat no se abre solo) */
+  function abrirGlobo(abre) { try { WSM.pintarGlobo(abre === true); } catch (e) { } acomodar(pintarEncs); alFondo(); }
   /* lo que te pide algo (sus botones) queda a la vista aunque la burbuja tenga que recorrerse */
   function alFondo() {
     setTimeout(function () {
@@ -799,9 +996,10 @@ var WSMEntregas = (function () {
     return S.frente.tipo || 'nada';
   }
   function pintarBotones() {
+    alBarra();                                             /* la ventana grande también: su riel y su fila de arriba */
     if (!R.botones) return;
     var t = tipoAhora(), lista = (S.botones && S.botones[t]) || [], st = s() || {};
-    var ver = !!lista.length && !st.responde && !!st.barra && st.conAgentes !== false;
+    var ver = false && !!lista.length && !st.responde && !!st.barra && st.conAgentes !== false;   /* sin sugerencias de qué escribir: estorbaban (28-nov) */
     var k = JSON.stringify([t, lista, ver]);
     if (!S.menuBarra && !R.menuB.hidden && !st.barra) { R.menuB.hidden = true; R.menuB.textContent = ''; }
     if (R.botones._k === k) return;
@@ -847,7 +1045,8 @@ var WSMEntregas = (function () {
       try { ta.focus(); } catch (e) { }
       return;
     }
-    var op = { op: 'encargo_proponer', agente: st.elegido, plantilla: p.id, pedido: pedido };
+    /* C1: el encargo que salga de esta propuesta lleva el origen de esta plática (el puente no inventa uno) */
+    var op = { op: 'encargo_proponer', agente: st.elegido, plantilla: p.id, pedido: pedido, origen_conv: WSM.origenAqui(st.elegido) };
     if (S.frente.adjunto) op.archivo = S.frente.adjunto;
     host(op);
     if (ta) { ta.value = ''; }
@@ -863,14 +1062,30 @@ var WSMEntregas = (function () {
   }
 
   /* ---------- el chat grande (⤢): el MISMO chat, en grande ----------
-     Ronda 2 · bloque G. No es un segundo chat: la plática y la caja de escribir de la burbuja se acomodan aquí adentro
-     (WSM.grande), con la tira de agentes a la izquierda y, a la derecha, «Te esperan» y «Entregas».
+     Ronda 3 · G1-b + G2-a (diseño decidido v1, 28-nov; boceto: Companero_Bocetos_v3, «Ventana grande», opción a). No es
+     un segundo chat: la plática y la caja de escribir de la burbuja se acomodan aquí adentro (WSM.grande) y se quedan
+     con la ventana. Tres partes:
+       · el RIEL (84 pt, a la izquierda): cada agente con su monito de 40 pt y su nombre; el elegido, con su color al 16 %
+         y su borde al 45 %; un puntito de su color si tiene algo nuevo (lo no leído de la burbuja, o algo que te
+         espera). Un clic cambia de agente y tu borrador se queda (C4, en WSM.elegir).
+       · el CENTRO: una fila arriba (su nombre, el chip de su motor, «Ir al minichat» y «⋯ Más»), la plática en una
+         columna de lectura de 680 px de máximo y la caja de escribir abajo, del mismo ancho.
+       · la COLUMNA de la derecha (290 px), siempre a la vista: «Te esperan» (con su número), «En proceso» (su monito
+         trabajando y una barra de avance de su color) y «Entregas» (su tipo y «Abrir»). Se pliega con «›»; si la
+         ventana es angosta (900 o menos) se pliega sola, y «‹» la abre encima de la plática.
+     «Más» se queda con lo demás: Adjuntar, Modo, Contexto, Motor, Buscar ⌘F, Copiar todo, los botones de la barra y
+     Minimizar. Nada se redibuja entero: cada renglón se queda con su monito (uno por lugar, al que se le cambia el
+     estado); solo entra lo nuevo y sale lo que se fue. Se anima solo con transform y opacity.
        · G-1 (aquí mismo, junto al nido): cuando la app es de antes o en el boceto.
        · G-2 (su propia ventana, que cambia de tamaño y recuerda dónde la dejaste): la app carga esta misma página con
          la clase wsm-ventana; ahí este bloque llena la ventana y la burbuja chica (en la otra página) se calla.
-     No se cierra solo: lo nuevo aparece adentro. Dos botones distintos, con su letrero:
-       · «─ Minimizar» (y Esc, ⌥ Espacio, un clic en tu Compañero): TODO se guarda; al llamarlo vuelve EN GRANDE.
-       · «⤡ Chico»: no guarda nada, el mismo chat sigue abierto en la burbuja chica. */
+     No se cierra solo: lo nuevo aparece adentro. Dos controles distintos, con su letrero:
+       · «Minimizar» (en «Más»; y Esc, ⌥ Espacio, un clic en tu Compañero): TODO se guarda; al llamarlo vuelve EN GRANDE.
+       · «Ir al minichat»: no guarda nada, el mismo chat sigue abierto en el minichat. */
+  var ANGOSTO = 900;     /* hasta este ancho, la columna se pliega sola */
+  var ESTRECHO = 600;    /* junto al nido (G-1): el riel se aprieta */
+  /* lo que va «En proceso» (lo que te necesita o ya terminó sin que lo vieras va en «Te esperan») */
+  var PROC_TXT = { en_cola: 'en fila', trabajando: 'trabajando', error: 'no pudo terminar', interrumpido: 'se interrumpió' };
   function enVentana() { try { return WSM.enVentana(); } catch (e) { return false; } }
   function dibujo(d) {
     try {
@@ -887,7 +1102,8 @@ var WSMEntregas = (function () {
   function icoBoton(c, d, titulo, fn) { var b = boton(c, null, fn); b.appendChild(dibujo(DIB[d])); b.title = titulo; return b; }
 
   function abrirGrande(ver) {
-    if (ver === 'entregas' || ver === 'encargos') S.grande.col = true;      /* «Mis entregas»: con su columna a la vista */
+    try { WSM.guardarBorrador(); } catch (e) { }                           /* C4: lo escrito, a salvo antes de cambiar */
+    if (ver === 'entregas' || ver === 'encargos') S.grande.pide = true;     /* «Mis entregas»: con su columna a la vista */
     var fuera = false; try { fuera = !!s().fuera; } catch (e) { }
     if (fuera) { host({ op: 'grande', abierto: true }); return; }           /* ya está en su ventana: que venga al frente */
     if (S.grande.abierto) { if (S.grande.listo) pintarGrande(); return; }
@@ -919,6 +1135,8 @@ var WSMEntregas = (function () {
   function achicar() { cerrarGrande('chico'); }
   function cerrarGrande(como) {
     if (!S.grande.abierto) return;
+    try { WSM.guardarBorrador(); } catch (e) { }                           /* C4: lo escrito, a salvo antes de cambiar */
+    cerrarMenus();
     var chico = como === 'chico';
     try { WSM.modo(chico ? 'chico' : 'grande'); } catch (e) { }
     if (enVentana()) { host({ op: 'grande', abierto: false, como: chico ? 'chico' : 'grande' }); return; }   /* la app guarda la ventana */
@@ -926,9 +1144,14 @@ var WSMEntregas = (function () {
     var G = R.grande;
     buscarCerrar();
     montarFichas(false);
-    try { WSM.grande(false); } catch (e) { }
-    quitar(G, 260, function () { G.hidden = true; if (enApp() && !S.grande.abierto) host({ op: 'grande', abierto: false }); });
-    if (chico) setTimeout(function () { try { WSM.barra(true); } catch (e) { } }, 0);
+    /* la plática se va CON la ventana: sus piezas vuelven junto al nido cuando ya se desvaneció (antes volvían primero
+       y salía el marco vacío). Si la vuelves a abrir a media salida (grandeListo → _sale), no se mueve nada */
+    quitar(G, msSale(), function () {
+      try { WSM.grande(false); } catch (e) { }
+      G.hidden = true;
+      if (enApp() && !S.grande.abierto) host({ op: 'grande', abierto: false });
+      if (chico) setTimeout(function () { try { WSM.barra(true); } catch (e) { } }, 0);
+    });
   }
   function pedirDatos() {
     var a = s() && s().elegido; if (!a) return;
@@ -936,7 +1159,7 @@ var WSMEntregas = (function () {
     host({ op: 'entregas', agente: a });
   }
   function alElegir() { if (S.grande.abierto) { pedirDatos(); pintarGrande(); } }
-  /* las filas de Entregas también se arrastran y tienen miniatura: la app las conoce por su ruta */
+  /* las entregas también se arrastran desde la columna: la app las conoce por su ruta */
   function pedirTodas(agente, lista) {
     S.filas = S.filas || {};
     lista.slice(0, 12).forEach(function (x) {
@@ -944,25 +1167,35 @@ var WSMEntregas = (function () {
       if (!S.filas[k]) { S.filas[k] = { agente: agente, ruta: x.ruta }; if (!S.cartas[k]) host({ op: 'entrega', agente: agente, ruta: x.ruta }); }
     });
   }
-  /* la armazón, una vez: tira · (encabezado, buscar, la plática y la caja) · columna */
+  /* una parte de la columna: su título (con su número, si lo lleva), lo que va antes de su lista (las fichas), su lista
+     y lo que dice si está vacía */
+  function seccion(k, titulo, vacio, antes) {
+    var n = nodo('div', 'sec ' + k), t = nodo('div', 'tit');
+    t.appendChild(nodo('span', null, titulo)); n._num = nodo('b', 'n'); t.appendChild(n._num);
+    n._l = nodo('div', 'lista'); n._vacio = nodo('small', 'wsm-vacio', vacio);
+    [t, antes, n._l, n._vacio].forEach(function (x) { if (x) n.appendChild(x); });
+    return n;
+  }
+  /* la armazón, una vez: el riel · (la fila de arriba, buscar, la plática y la caja) · la columna de lo tuyo */
   function armarGrande() {
     var G = R.grande; if (!G || R.gCentro) return;
-    R.gTira = nodo('div', 'tira'); R.gCentro = nodo('div', 'centro'); R.gCol = nodo('div', 'col');
+    R.gRiel = nodo('div', 'riel'); R.gRiel.setAttribute('aria-label', 'Tus agentes');
+    R.gCentro = nodo('div', 'centro'); R.gCol = nodo('div', 'colder');
     R.gCab = nodo('div', 'gcab'); R.gBusca = nodo('div', 'gbusca'); R.gBusca.hidden = true;
-    R.gNombre = nodo('b', 'nom'); R.gEstado = nodo('i', 'est'); R.gAsa = nodo('div', 'asa');
-    R.gVerCol = boton('gcol', null, function () { S.grande.col = !S.grande.col; pintarGrande(); });
-    var copiar = icoBoton('gb', 'copia', 'Copiar toda la plática', function (b) {
-      var t = ''; try { t = WSM.copiarTodo(); } catch (e) { }
-      b.classList.add(t ? 'hecho' : 'nada'); setTimeout(function () { b.classList.remove('hecho', 'nada'); }, 1400);
-    });
-    copiar.appendChild(nodo('span', null, 'Copiar todo'));
-    var lupa = icoBoton('gb', 'lupa', 'Buscar en la plática  (⌘F)', function () { if (R.gBusca.hidden) buscarAbrir(); else buscarCerrar(); });
-    /* cambiar de tamaño y guardar son DOS cosas: cada una con su botón y su letrero; «Minimizar», el último (la esquina) */
-    var chico = icoBoton('gb gchico', 'chico', 'Chico: el mismo chat en la burbuja, junto a tu Compañero', function () { achicar(); });
-    chico.appendChild(nodo('span', 'let', 'Chico'));
-    var menos = icoBoton('gb gmin', 'menos', 'Minimizar: todo se guarda en tu Compañero y vuelve igual con ⌥ Espacio o un clic en él  (Esc)', function () { minimizar(); });
-    menos.appendChild(nodo('span', 'let', 'Minimizar'));
-    [R.gNombre, R.gEstado, R.gAsa, copiar, R.gVerCol, lupa, chico, menos].forEach(function (n) { R.gCab.appendChild(n); });
+    /* la fila de arriba: su nombre, el chip de su motor, su estado y, del otro lado, los dos botones (en medio, el asa:
+       de donde se toma la ventana para moverla) */
+    R.gNombre = nodo('b', 'nom'); R.gMotor = nodo('span', 'motor'); R.gMotor.hidden = true;
+    R.gEstado = nodo('i', 'est'); R.gAsa = nodo('div', 'asa');
+    /* cambiar de vista y guardar son DOS cosas: «Ir al minichat» aquí; «Minimizar», en «Más» (y Esc) */
+    var chico = boton('gb gchico', null, function () { achicar(); });
+    chico.appendChild(nodo('span', 'let', 'Ir al minichat'));
+    chico.title = 'Ir al minichat: el mismo chat, junto a tu Compañero (no se guarda nada)';
+    R.gMasB = boton('gb gmas', null, function () { verMas(!S.grande.mas); });
+    R.gMasB.appendChild(nodo('span', 'pts', '⋯')); R.gMasB.appendChild(nodo('span', 'let', 'Más'));
+    R.gMasB.title = 'Más: contexto, motor, buscar, copiar y minimizar';
+    R.gMasB.setAttribute('aria-haspopup', 'true');
+    R.gMasN = nodo('div', 'gmasn'); R.gMasN.hidden = true;
+    [R.gNombre, R.gMotor, R.gEstado, R.gAsa, chico, R.gMasB, R.gMasN].forEach(function (n) { R.gCab.appendChild(n); });
     /* buscar: lo que escribes marca los mensajes que lo dicen; Enter o las flechas saltan entre ellos */
     R.gQ = nodo('input'); R.gQ.type = 'text'; R.gQ.placeholder = 'Buscar en esta plática…'; R.gQ.spellcheck = false;
     R.gCuenta = nodo('small', 'cuenta');
@@ -975,20 +1208,75 @@ var WSMEntregas = (function () {
     [R.gQ, R.gCuenta, icoBoton('gb', 'arriba', 'El anterior', function () { ir(-1); }), icoBoton('gb', 'abajo', 'El siguiente', function () { ir(1); }),
       icoBoton('gb', 'equis', 'Cerrar la búsqueda', function () { buscarCerrar(); })].forEach(function (n) { R.gBusca.appendChild(n); });
     R.gCentro.appendChild(R.gCab); R.gCentro.appendChild(R.gBusca);
-    /* la columna: lo que te espera (las fichas del carril 2 se montan en R.gFichas), tus entregas y los encargos */
-    R.gEsperan = nodo('div', 'sec esperan'); R.gFichas = nodo('div', 'fichas'); R.gEnts = nodo('div', 'sec'); R.gEncs = nodo('div', 'sec');
+    /* la columna: «›» la pliega (plegada: «‹» y el número de lo que te espera); lo que te espera (las fichas del carril 2
+       se montan en R.gFichas), lo que va en proceso, tus entregas y el pie (lo que pasó con tu clic) */
+    R.gPlg = boton('plg', '›', function () { plegar(!R.gCol.classList.contains('plegada')); });
+    R.gPlg.title = 'Plegar la columna'; R.gPlg.setAttribute('aria-expanded', 'true');
+    R.gPlgN = nodo('b', 'plgn');
+    R.gCont = nodo('div', 'cont');
+    R.gFichas = nodo('div', 'fichas');
+    R.gEsperan = seccion('esperan', 'Te esperan', 'Nada por ahora. Aquí sale lo que necesite tu clic.', R.gFichas);
+    R.gProc = seccion('proceso', 'En proceso', 'Nadie está trabajando en algo.');
+    R.gEnts = seccion('entregas', 'Entregas', 'Todavía no hay entregas en su carpeta.');
     R.gPie = nodo('div', 'pie');
-    R.gPie.appendChild(boton('wsm-ir', 'Editar los botones de la barra', function () { host({ op: 'botones_editar' }); }));
-    R.gPie.appendChild(boton('wsm-ir', 'Seguir en la página', function () { host({ op: 'seguir', agente: s().elegido }); }));
-    [R.gEsperan, R.gEnts, R.gEncs, R.gPie].forEach(function (n) { R.gCol.appendChild(n); });
-    [R.gTira, R.gCentro, R.gCol].forEach(function (n) { G.appendChild(n); });
+    [R.gEsperan, R.gProc, R.gEnts, R.gPie].forEach(function (n) { R.gCont.appendChild(n); });
+    [R.gPlg, R.gPlgN, R.gCont].forEach(function (n) { R.gCol.appendChild(n); });
+    /* plegada, toda la franja la abre */
+    R.gCol.addEventListener('click', function () { if (R.gCol.classList.contains('plegada')) plegar(false); });
+    [R.gRiel, R.gCentro, R.gCol].forEach(function (n) { G.appendChild(n); });
     try {
       document.addEventListener('keydown', function (e) {
         if (!S.grande.abierto || !S.grande.listo) return;
-        if ((e.metaKey || e.ctrlKey) && (e.key === 'f' || e.key === 'F')) { e.preventDefault(); buscarAbrir(); }
+        if ((e.metaKey || e.ctrlKey) && (e.key === 'f' || e.key === 'F')) { e.preventDefault(); cerrarMenus(); buscarAbrir(); }
       });
-      window.addEventListener('resize', function () { if (S.grande.abierto) pintarGrande(); });
+      /* un clic fuera de un menú abierto (o de la columna, si está encima de la plática) lo cierra */
+      document.addEventListener('pointerdown', function (e) {
+        var t = e && e.target, dentro = function (n) { for (var x = t; x; x = x.parentNode) if (x === n) return true; return false; };
+        if (S.grande.mas && !dentro(R.gMasN) && !dentro(R.gMasB)) verMas(false);
+        if (encima() && !dentro(R.gCol)) plegar(true);
+      });
+      /* su ancho (al abrirse y al cambiar de tamaño la ventana): si cabe la columna, y dónde está el asa */
+      if (typeof ResizeObserver === 'function') new ResizeObserver(function () { if (S.grande.abierto) pintarGrande(); }).observe(G);
+      else window.addEventListener('resize', function () { if (S.grande.abierto) pintarGrande(); });
     } catch (e) { }
+  }
+  /* «Más» de la ventana: lo de siempre (Adjuntar, Modo, Contexto, Motor; WSM.itemsMas) y lo de la ventana. Lo que te
+     espera y tus entregas ya no van aquí: están a la vista, en la columna. */
+  function extrasMas() {
+    var l = [{ sep: 'Esta ventana' }];
+    l.push({ k: 'buscar', t: 'Buscar en la plática', d: '⌘F', fn: function () { buscarAbrir(); } });
+    l.push({ k: 'copiar', t: 'Copiar todo', d: 'La plática entera, en texto', fn: function () {
+      var t = ''; try { t = WSM.copiarTodo(); } catch (e) { }
+      if (!t) hecho({ que: 'copiado_texto', ok: false, texto: 'Todavía no hay plática que copiar.' });
+    } });
+    l.push({ k: 'minimizar', t: 'Minimizar', d: 'Todo se guarda en tu Compañero · Esc o ' + (WSM.atajo ? WSM.atajo() : '⌥ Espacio'), fn: function () { minimizar(); } });
+    return l;
+  }
+  function verMas(si) {
+    if (!R.gMasN) return;
+    S.grande.mas = !!si;
+    if (si) { R.gMasN._sub = ''; try { WSM.pintarMas(R.gMasN, extrasMas(), function () { verMas(false); }); } catch (e) { } }
+    else { R.gMasN.textContent = ''; R.gMasN._sub = ''; }
+    R.gMasN.hidden = !si;
+    R.gMasB.setAttribute('aria-expanded', si ? 'true' : 'false');
+  }
+  /* plegar (true) o abrir (false) la columna: lo tuyo manda hasta que la ventana cruce la raya de lo angosto */
+  function plegar(si) { S.grande.plegar = !!si; if (!si) verMas(false); pintarGrande(); }
+  /* la columna, a la vista (`donde`: la parte que quieres ver) o plegada */
+  function verCol(si, donde) {
+    if (si) { S.grande.pide = true; verMas(false); } else S.grande.plegar = true;
+    pintarGrande();
+    var sec = { esperan: R.gEsperan, entregas: R.gEnts, encargos: R.gProc, proceso: R.gProc }[donde];
+    if (si && sec) setTimeout(function () { try { if (sec.scrollIntoView) sec.scrollIntoView({ block: 'start', behavior: WSM.quieto() ? 'auto' : 'smooth' }); } catch (e) { } }, 0);
+  }
+  /* angosta y abierta: la columna está encima de la plática */
+  function encima() { return !!(S.grande.abierto && R.gCol && R.grande.classList.contains('angosto') && !R.gCol.classList.contains('plegada')); }
+  /* Esc con un menú abierto (o la columna encima de la plática): lo cierra (y nada más). → true si había algo */
+  function cerrarMenus() {
+    var habia = !!S.grande.mas;
+    if (S.grande.mas) verMas(false);
+    if (encima()) { plegar(true); habia = true; }
+    return habia;
   }
   function cuentaBusca(r) { if (R.gCuenta) R.gCuenta.textContent = !R.gQ.value.trim() ? '' : r.n ? r.i + ' de ' + r.n : 'Sin resultados'; }
   function buscarAbrir() { if (!R.gBusca) return; R.gBusca.hidden = false; if (R.gQ.focus) R.gQ.focus(); if (R.gQ.select) R.gQ.select(); }
@@ -1007,7 +1295,7 @@ var WSMEntregas = (function () {
      Dos cosas, juntas:
        · las FICHAS de la bandeja (carril 2 · CONTRATO_BANDEJA.md): si su espejo está cargado (WSFichas), él mismo las
          pinta en R.gFichas (WSFichas.pintar) y las repinta cuando cambian; aquí solo se cuentan (para el título y el
-         número de cada agente en la tira). Sus botones no deciden nada: se lo piden a la app.
+         puntito de cada agente en el riel). Sus botones no deciden nada: se lo piden a la app.
        · lo que la burbuja ya sabía: los encargos que te necesitan o que terminaron sin que los vieras ([Ver]).
      Sin el espejo de las fichas (una app de antes), las tarjetas de OK que esperan junto al monito salen como un
      renglón que lo dice. */
@@ -1041,113 +1329,211 @@ var WSMEntregas = (function () {
       l.push({ id: 'ok', agente: '', titulo: sueltas > 1 ? sueltas + ' tarjetas esperan tu OK' : 'Una tarjeta espera tu OK', sub: 'Está junto a tu Compañero.', tono: 'pide', botones: [] });
     return l;
   }
-  /* cuántas cosas te esperan de un agente (el número de su monito en la tira) */
+  /* cuántas cosas te esperan de un agente (el puntito de su monito en el riel) */
   function esperanDe(agente, lista) { return (lista || esperan()).filter(function (x) { return x.agente === agente; }).length + fichasDe(agente); }
   function sitioFichas() { armarGrande(); return R.gFichas || null; }
 
   function pintarGrande() {
     var G = R.grande; if (!G || !S.grande.abierto || !S.grande.listo || !R.gCentro) return;
-    var a = (s() && ag(s().elegido)) || { n: '', c: '#fff', f: 'bolita', id: '' };
-    var agentes = (s() && s().agentes) || [], pend = esperan(), nFichas = fichasDe(null), total = pend.length + nFichas;
+    var a = (s() && ag(s().elegido)) || { n: '', c: '#b9a3ff', f: 'bolita', id: '' };
+    var agentes = (s() && s().agentes) || [], pend = esperan(), nFichas = fichasDe(null);
     montarFichas(true);
-    var todos = []; for (var x in S.encargos) todos = todos.concat(S.encargos[x] || []);
-    var ents = S.lista[a.id] || [];
-    /* angosto (junto al nido): la columna se abre con su botón, encima de la plática; ancho (su ventana): siempre */
-    var ancho = +G.offsetWidth || 0, angosto = ancho < 700;
-    G.classList.toggle('angosto', angosto); G.classList.toggle('ver-col', !!S.grande.col && angosto);
+    /* su ancho: angosta (900 o menos) la columna se pliega sola; muy angosta (junto al nido) el riel se aprieta. Al cruzar la
+       raya manda el ancho; si luego la abres o la pliegas tú, mandas tú. Sin medida todavía (0) no cuenta. */
+    var ancho = +G.offsetWidth || 0, angosto = !!ancho && ancho <= ANGOSTO;
+    if (angosto !== !!S.grande.angosto) { S.grande.angosto = angosto; S.grande.plegar = null; }
+    if (S.grande.pide) { S.grande.pide = false; S.grande.plegar = false; }
+    var plegada = S.grande.plegar != null ? S.grande.plegar : angosto;
+    G.classList.toggle('angosto', angosto); G.classList.toggle('estrecho', !!ancho && ancho < ESTRECHO);
     G.classList.toggle('una', agentes.length < 2);
-    /* la tira: tus agentes con su monito y, si tienen algo pendiente, su número */
-    var tk = JSON.stringify([agentes.map(function (g) { return [g.id, g.n, g.c, g.f, esperanDe(g.id, pend)]; }), a.id]);
-    if (R.gTira._k !== tk) {
-      R.gTira._k = tk; R.gTira.textContent = '';
-      agentes.forEach(function (g) {
-        var n = esperanDe(g.id, pend);
-        var b = boton('ag' + (g.id === a.id ? ' on' : ''), null, function () { try { WSM.elegir(g.id, true); WSM.mic.enfocar(); } catch (e) { } });
-        b.style.setProperty('--c', g.c); b.title = g.n + (n ? ' · ' + n + (n > 1 ? ' cosas te esperan' : ' cosa te espera') : '');
-        try { b.appendChild(monito(g.c, g.f, 34, { quieto: g.id !== a.id })); } catch (e) { }
-        b.appendChild(nodo('span', null, g.n));
-        if (n) b.appendChild(nodo('b', 'n', n > 9 ? '9+' : String(n)));
-        R.gTira.appendChild(b);
-      });
-    }
-    if (R.gNombre.textContent !== (a.n || 'Workspace')) R.gNombre.textContent = a.n || 'Workspace';
     G.style.setProperty('--c', a.c);
-    var vk = total + '|' + !!S.grande.col;
-    if (R.gVerCol._k !== vk) {
-      R.gVerCol._k = vk; R.gVerCol.textContent = '';
-      R.gVerCol.appendChild(nodo('span', null, S.grande.col ? 'Volver a la plática' : total ? 'Te esperan' : 'Entregas'));
-      if (total && !S.grande.col) R.gVerCol.appendChild(nodo('b', 'n', total > 9 ? '9+' : String(total)));
-      R.gVerCol.className = 'gcol' + (total ? ' hay' : '');
-    }
-    /* «Te esperan (n)»: arriba las fichas (las pinta su espejo), luego lo de los encargos */
-    var ek = nFichas + '|' + JSON.stringify(pend.map(function (p) { return [p.id, p.titulo, p.sub, p.botones.map(function (b) { return b[0]; })]; }));
-    if (R.gEsperan._k !== ek) {
-      R.gEsperan._k = ek; R.gEsperan.textContent = '';
-      var h = nodo('div', 'tit', 'Te esperan'); if (total) h.appendChild(nodo('b', 'n', String(total))); R.gEsperan.appendChild(h);
-      R.gEsperan.appendChild(R.gFichas);
-      if (!total) R.gEsperan.appendChild(nodo('small', 'wsm-vacio', 'Nada te espera. Aquí sale lo que necesite tu clic.'));
-      pend.forEach(function (p) {
-        var f = nodo('div', 'espera' + (p.tono ? ' ' + p.tono : '')), ac = ag(p.agente) || { c: '#b9a3ff' };
-        var pt = nodo('i', 'pt'); pt.style.setProperty('--c', ac.c); f.appendChild(pt);
-        var tx = nodo('div', 'tx'); tx.appendChild(nodo('b', null, p.titulo)); if (p.sub) tx.appendChild(nodo('small', null, p.sub)); f.appendChild(tx);
-        var ch = nodo('div', 'chips');
-        p.botones.forEach(function (b) { ch.appendChild(boton('chip' + (b[2] ? ' p' : ''), b[0], function () { if (typeof b[1] === 'function') b[1](); })); });
-        if (ch.firstChild) f.appendChild(ch);
-        R.gEsperan.appendChild(f);
-      });
-    }
-    /* «Entregas» (las de su carpeta) */
-    var nk = a.id + '|' + JSON.stringify([ents, imgs(a.id, ents)]);
-    if (R.gEnts._k !== nk) {
-      R.gEnts._k = nk; R.gEnts.textContent = '';
-      R.gEnts.appendChild(nodo('div', 'tit', 'Entregas'));
-      if (!ents.length) R.gEnts.appendChild(nodo('small', 'wsm-vacio', 'Todavía no hay entregas en su carpeta.'));
-      ents.slice(0, 12).forEach(function (e) { R.gEnts.appendChild(fila(a.id, e)); });
-    }
-    /* «Encargos» (de todos): en curso y terminados */
-    var ck = JSON.stringify(todos);
-    if (R.gEncs._k !== ck) {
-      R.gEncs._k = ck; R.gEncs.textContent = ''; R.gEncs.hidden = !todos.length;
-      var curso = todos.filter(function (e) { return e.estado !== 'listo' && e.estado !== 'parado'; }), fin = todos.filter(function (e) { return e.estado === 'listo' || e.estado === 'parado'; });
-      [['Encargos en curso', curso], ['Encargos terminados', fin.slice(0, 6)]].forEach(function (g) {
-        if (!g[1].length) return;
-        R.gEncs.appendChild(nodo('div', 'tit', g[0]));
-        g[1].forEach(function (e) {
-          var f = nodo('div', 'fila enc'), ac = ag(e.agente_) || { c: '#fff' };
-          var pt = nodo('i', 'pt'); pt.style.setProperty('--c', ac.c); f.appendChild(pt);
-          var tx = nodo('div', 'tx'); tx.appendChild(nodo('b', null, e.titulo || e.pedido || ''));
-          var p = e.pasos, sub = nombre(e.agente_) + ' · ' + (e.estado === 'trabajando' && p ? 'paso ' + Math.min(p.i + 1, p.n) + ' de ' + p.n : e.estado === 'listo' ? 'terminó ' + hace(e.terminado || e.creado) : ESTADO_TXT[e.estado] || e.estado);
-          tx.appendChild(nodo('small', null, sub)); f.appendChild(tx);
-          f.appendChild(boton('chip' + (e.estado === 'listo' && !e.visto || e.estado === 'necesita' ? ' p' : ''), 'Ver', function () { ver(e.agente_, e.id); }));
-          R.gEncs.appendChild(f);
-        });
-      });
-    }
+    pintarRiel(pend);
+    pintarCab(a);
+    if (S.grande.mas && R.gMasN && !R.gMasN._sub) { try { WSM.pintarMas(R.gMasN, extrasMas(), function () { verMas(false); }); } catch (e) { } }
+    pintarCol(a, pend, nFichas, plegada);
     asa();
+  }
+  /* el monito de un lugar de la ventana (el riel, un renglón de la columna): UNO por lugar, que se queda; si cambia lo
+     que hace, se le cambia el estado (no se hace otro). Con el motor de monitos de la página (Monito); sin él, el
+     monito suelto de siempre. */
+  function mono(lugar, a, px, estado, quieto) {
+    var T = S.monos || (S.monos = {}), m = T[lugar], f = a.f || 'bolita';
+    estado = estado || 'libre';
+    if (!m || m._c !== a.c || m._f !== f || m._px !== px) {
+      m = null;
+      try { if (typeof Monito === 'function') m = new Monito(a.c, typeof FORMAS !== 'undefined' && FORMAS.indexOf(f) < 0 ? 'bolita' : f, px); } catch (e) { m = null; }
+      if (!m || !m.el) { var n; try { n = monito(a.c, f, px, { estado: estado, quieto: quieto }); } catch (e) { n = nodo('i', 'mono'); } m = { el: n }; }
+      m._c = a.c; m._f = f; m._px = px; m._st = '';
+      T[lugar] = m;
+    }
+    if (m._st !== estado) { m._st = estado; try { if (m.setEstado) m.setEstado(estado); } catch (e) { } }
+    m.quieto = !!quieto;
+    try { if (m.paso && typeof TODOS !== 'undefined' && TODOS.indexOf(m) < 0) TODOS.push(m); } catch (e) { }   /* volvió a la vista: que no se congele */
+    return m.el;
+  }
+  /* el riel: los botones se arman solo si cambian tus agentes; lo demás (el elegido, el puntito, lo que hace su monito)
+     se pone al día en su lugar */
+  function pintarRiel(pend) {
+    if (!R.gRiel) return;
+    var st = s() || {}, agentes = st.agentes || [], el_ = st.elegido, nl = st.noLeido || {};
+    var k = JSON.stringify(agentes.map(function (g) { return [g.id, g.n, g.c, g.f]; }));
+    if (R.gRiel._k !== k) {
+      R.gRiel._k = k; R.gRiel.textContent = ''; R.gRags = {};
+      agentes.forEach(function (g) {
+        var b = boton('rag', null, function () {
+          try { if ((s() || {}).elegido !== g.id) WSM.elegir(g.id, true); WSM.mic.enfocar(); } catch (e) { }
+        });
+        b.style.setProperty('--c', g.c);
+        b._cara = nodo('i', 'cara'); b.appendChild(b._cara);
+        b.appendChild(nodo('span', 'nm', g.n));
+        b.appendChild(nodo('i', 'pt'));
+        R.gRags[g.id] = b; R.gRiel.appendChild(b);
+      });
+    }
+    pend = pend || esperan();
+    agentes.forEach(function (g) {
+      var b = R.gRags[g.id]; if (!b) return;
+      var on = g.id === el_, n = esperanDe(g.id, pend), nuevo = !on && (!!nl[g.id] || n > 0), trabaja = trabajaEnFondo(g.id);
+      var m = mono('riel|' + g.id, g, 40, trabaja ? 'trabaja' : 'libre', !on && !trabaja);
+      if (m && b._cara.firstChild !== m) { b._cara.textContent = ''; b._cara.appendChild(m); }
+      b.classList.toggle('on', on); b.classList.toggle('hay', nuevo);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      var t = g.n + (n ? ' · ' + (n > 1 ? n + ' cosas te esperan' : 'una cosa te espera') : nuevo ? ' · tiene algo nuevo' : '');
+      if (b.title !== t) b.title = t;
+    });
+  }
+  /* la fila de arriba: su nombre y el chip de su motor */
+  function pintarCab(a) {
+    if (!R.gNombre || !a) return;
+    if (R.gNombre.textContent !== (a.n || 'Workspace')) R.gNombre.textContent = a.n || 'Workspace';
+    var mt = ''; try { mt = a.motor ? WSM.nombreMotor(a.motor) : ''; } catch (e) { mt = a.motor || ''; }
+    if (R.gMotor.textContent !== mt) { R.gMotor.textContent = mt; R.gMotor.title = mt ? 'Te contesta con ' + mt + ' (se cambia en «Más → Motor»)' : ''; }
+    R.gMotor.hidden = !mt;
+  }
+  /* la barra de la burbuja se repintó (lo no leído, el motor, el elegido): el riel y la fila de arriba, al día */
+  function alBarra() {
+    if (!S.grande.abierto || !S.grande.listo || !R.gCentro) return;
+    pintarRiel(); pintarCab(s() && ag(s().elegido));
+  }
+  /* una lista de la columna que no se redibuja entera: cada renglón (con su monito) se queda y solo se pone al día si
+     cambió lo suyo (`firma`); entra lo nuevo y sale lo que se fue. `items`: [{k, firma, …}] */
+  function filas(L, items, crear, poner) {
+    var antes = L._n || {}, ahora = {};
+    items.forEach(function (x, i) {
+      var n = antes[x.k], nuevo = !n;
+      if (nuevo) n = crear(x);
+      ahora[x.k] = n;
+      if (n._firma !== x.firma) { n._firma = x.firma; poner(n, x); }
+      var aqui = L.children[i];
+      if (aqui !== n) { if (aqui && L.insertBefore) L.insertBefore(n, aqui); else L.appendChild(n); }
+      if (nuevo) entra(n);
+    });
+    for (var k in antes) if (!ahora[k]) { var v = antes[k]; fantasma(v); v.remove(); if (S.monos) delete S.monos[v._mono]; }
+    L._n = ahora;
+  }
+  /* un renglón: [su monito o su tipo] [lo que es y, debajo, su detalle: cortados con «…»] [su botón, que nunca se sale] */
+  function renglon(tipo) {
+    var n = nodo('div', 'itm ' + tipo);
+    n._ic = nodo('i', 'ic'); n._tx = nodo('div', 'tx'); n._b = nodo('b'); n._s = nodo('small');
+    n._tx.appendChild(n._b); n._tx.appendChild(n._s);
+    if (tipo === 'ent') {              /* de donde se toma para arrastrarla a otra app (lo sabe la app: zonasArrastre) */
+      n._arr = nodo('div', 'wsm-ent-arr'); n._arr.appendChild(n._ic); n._arr.appendChild(n._tx); n.appendChild(n._arr);
+    } else { n.appendChild(n._ic); n.appendChild(n._tx); }
+    n._bts = nodo('div', 'bts'); n.appendChild(n._bts);
+    if (tipo === 'proc') { n._bar = nodo('div', 'barp'); n._bar.appendChild(nodo('i')); n.appendChild(n._bar); }
+    return n;
+  }
+  function textos(n, t, sub) {
+    if (n._b.textContent !== t) n._b.textContent = t;
+    if (n._s.textContent !== (sub || '')) n._s.textContent = sub || '';
+    n._tx.title = [t, sub].filter(Boolean).join(' · ');
+  }
+  function ponerEspera(n, x) {
+    var p = x.p, ac = x.a;
+    n.classList.toggle('pide', p.tono === 'pide');
+    n.style.setProperty('--c', ac ? ac.c : '#b9a3ff');
+    n._mono = 'esp|' + p.id;
+    n._ic.textContent = '';
+    n._ic.appendChild(ac ? mono(n._mono, ac, 28, p.tono === 'pide' ? 'pregunta' : 'termino', false) : nodo('i', 'pt'));
+    textos(n, p.titulo, p.sub);
+    n._bts.textContent = '';
+    p.botones.forEach(function (b) { n._bts.appendChild(boton('vbtn' + (b[2] ? ' p' : ''), b[0], function () { if (typeof b[1] === 'function') b[1](); })); });
+  }
+  function ponerProceso(n, x) {
+    var e = x.e, ac = x.a, p = e.pasos, mal = e.estado === 'error' || e.estado === 'interrumpido';
+    var conPasos = e.estado === 'trabajando' && p && p.n;
+    n.style.setProperty('--c', ac.c);
+    n.classList.toggle('mal', mal);
+    n._mono = 'proc|' + e.id;
+    var m = mono(n._mono, ac, 28, e.estado === 'trabajando' ? 'trabaja' : mal ? 'error' : 'libre', false);
+    if (n._ic.firstChild !== m) { n._ic.textContent = ''; n._ic.appendChild(m); }
+    textos(n, e.titulo || e.pedido || 'Un encargo', (ac.n || nombre(e.agente_)) + ' · ' + (conPasos ? 'paso ' + Math.min(p.i + 1, p.n) + ' de ' + p.n
+      : e.estado === 'trabajando' && e.vivo ? vivoTxt(e, true) : PROC_TXT[e.estado]));
+    /* su avance: lo lleno según sus pasos (sin pasos, una rayita que va y viene); se mueve con transform */
+    var av = conPasos ? Math.max(0.06, Math.min(1, (p.i + 1) / p.n)) : null;
+    n._bar.hidden = mal;
+    n._bar.classList.toggle('sin', av == null);
+    n._bar.style.setProperty('--p', av == null ? '0' : av.toFixed(3));
+    n._bts.textContent = '';
+    if (mal) n._bts.appendChild(boton('vbtn', 'Ver', function () { ver(e.agente_, e.id); }));
+    n.title = 'Ver cómo va';
+    n.onclick = function () { ver(e.agente_, e.id); };
+  }
+  function ponerEntrega(n, x) {
+    var e = x.x, a = x.a, xt = e.ext || ext(e.ruta), nom = e.nombre || base(e.ruta);
+    n.style.setProperty('--c', a.c);
+    n._arr._ent = { agente: a.id, ruta: e.ruta };
+    n._ic.textContent = '';
+    var c = nodo('b', 'ext', (xt || '?').toUpperCase().slice(0, 4)); c.style.setProperty('--e', COLOR_EXT[xt] || '#6b6b78'); n._ic.appendChild(c);
+    textos(n, nom, [hace(e.t), e.version ? 'v' + e.version : ''].filter(Boolean).join(' · '));
+    n._bts.textContent = '';
+    n._bts.appendChild(boton('vbtn', 'Abrir', function () { pedir(null, 'abierto', { op: 'entrega_abrir', agente: a.id, ruta: e.ruta, modo: 'abrir' }); }));
+  }
+  function numero(sec, n) { var t = n ? (n > 9 ? '9+' : String(n)) : ''; if (sec._num.textContent !== t) sec._num.textContent = t; }
+  /* la columna de lo tuyo: «Te esperan», «En proceso» y «Entregas» */
+  function pintarCol(a, pend, nFichas, plegada) {
+    var C = R.gCol, total = pend.length + nFichas;
+    C.classList.toggle('plegada', plegada);
+    R.grande.classList.toggle('col-abierta', !plegada);
+    var pl = plegada ? '‹' : '›';
+    if (R.gPlg.textContent !== pl) {
+      R.gPlg.textContent = pl;
+      R.gPlg.title = plegada ? 'Ver lo que te espera, lo que va en proceso y tus entregas' : 'Plegar la columna';
+      R.gPlg.setAttribute('aria-expanded', plegada ? 'false' : 'true');
+    }
+    var pn = plegada && total ? (total > 9 ? '9+' : String(total)) : '';
+    if (R.gPlgN.textContent !== pn) R.gPlgN.textContent = pn;
+    /* «Te esperan (n)»: arriba las fichas (las pinta su espejo), luego lo de los encargos */
+    numero(R.gEsperan, total);
+    R.gEsperan._vacio.hidden = !!total;
+    filas(R.gEsperan._l, pend.map(function (p) {
+      var ac = ag(p.agente);
+      return { k: p.id, p: p, a: ac, firma: JSON.stringify([p.titulo, p.sub, p.tono, p.botones.map(function (b) { return b[0]; }), ac ? [ac.c, ac.f] : 0]) };
+    }), function () { return renglon('espera'); }, ponerEspera);
+    /* «En proceso»: los encargos de todos que van trabajando (o en fila, o que no pudieron terminar) */
+    var proc = [];
+    for (var x in S.encargos) (S.encargos[x] || []).forEach(function (e) { if (PROC_TXT[e.estado]) proc.push(e); });
+    R.gProc._vacio.hidden = !!proc.length;
+    filas(R.gProc._l, proc.map(function (e) {
+      var ac = ag(e.agente_) || { id: e.agente_, n: nombre(e.agente_), c: '#b9a3ff', f: 'bolita' };
+      return { k: e.id, e: e, a: ac, firma: JSON.stringify([e.titulo || e.pedido || '', e.estado, e.pasos ? [e.pasos.i, e.pasos.n] : 0, ac.c, ac.f, ac.n,
+        e.estado === 'trabajando' && !e.pasos ? vivoTxt(e, true) : '']) };
+    }), function () { return renglon('proc'); }, ponerProceso);
+    /* «Entregas» (las de la carpeta del elegido): su tipo y «Abrir» */
+    var ents = (S.lista[a.id] || []).slice(0, 12);
+    R.gEnts._vacio.hidden = !!ents.length;
+    filas(R.gEnts._l, ents.map(function (e) {
+      return { k: a.id + '|' + e.ruta, x: e, a: a, firma: JSON.stringify([e.nombre, e.ext, e.version, hace(e.t), a.c]) };
+    }), function () { return renglon('ent'); }, ponerEntrega);
   }
   /* de dónde se toma la ventana para moverla (su encabezado, donde no hay botones): se lo dice a la app */
   function asa() {
     if (!enVentana() || !R.gAsa) return;
-    var r = rect(R.gAsa), t = R.gTira ? rect(R.gTira) : [0, 0, 0, 0];
-    var z = [r, [t[0], t[1], t[2], 14]].filter(function (q) { return q[2] > 8 && q[3] > 4; }), k = JSON.stringify(z);
+    var z = [rect(R.gAsa)].filter(function (q) { return q[2] > 8 && q[3] > 4; }), k = JSON.stringify(z);
     if (k === S.asaK) return;
     S.asaK = k; host({ op: 'grande_asa', zonas: z });
   }
   function vivo() { var t = s() && s().turno; if (!t || !(t.vivo || t.texto)) return null; return { rol: 'agente', texto: t.texto || '', vivo: !!t.vivo, archivos: t.archivos }; }
-  function imgs(a, ents) { return ents.map(function (x) { var f = S.filas && S.filas[clave(a, x.ruta)]; return f && f.img ? 1 : 0; }); }
-  function fila(a, x) {
-    var f = nodo('div', 'fila'), e = x.ext || ext(x.ruta), fl = S.filas && S.filas[clave(a, x.ruta)];
-    var arr = nodo('div', 'wsm-ent-arr'); arr._ent = { agente: a, ruta: x.ruta };
-    var ic = nodo('div', 'wsm-ent-mini chica'); ic.style.setProperty('--e', COLOR_EXT[e] || '#6b6b78');
-    if (fl && fl.img) { var im = nodo('img'); im.src = fl.img; im.draggable = false; ic.appendChild(im); } else ic.appendChild(nodo('b', 'ext', (e || '?').toUpperCase().slice(0, 4)));
-    arr.appendChild(ic);
-    var tx = nodo('div', 'tx'); tx.appendChild(nodo('b', null, x.nombre || base(x.ruta)));
-    tx.appendChild(nodo('small', null, [(e || '').toUpperCase(), hace(x.t), x.version ? 'v' + x.version : ''].filter(Boolean).join(' · ')));
-    arr.appendChild(tx); f.appendChild(arr);
-    f.appendChild(boton('chip', 'Vista rápida', function () { pedir(null, 'vista', { op: 'entrega_vista', agente: a, ruta: x.ruta }); }));
-    f.appendChild(boton('chip p', 'Abrir', function () { pedir(null, 'abierto', { op: 'entrega_abrir', agente: a, ruta: x.ruta, modo: 'abrir' }); }));
-    return f;
-  }
 
   /* ---------- las zonas de arrastre para la app (cada vez que cambian) ---------- */
   function zonasArrastre() {
@@ -1196,11 +1582,12 @@ var WSMEntregas = (function () {
     if (ok && que === 'revelado' && d.ejecutable) txt = 'Es un programa: te lo enseñé en Finder en vez de abrirlo.';
     if (!ok && d.texto) txt = String(d.texto).slice(0, 200);
     if (!txt) return;
+    if (typeof WSMWin !== 'undefined' && WSMWin.es()) txt = txt.replace(/en Finder/g, 'en el Explorador de archivos');   /* Windows */
     if (d.ensayo) txt += ' (ensayo)';
     if (que === 'sin_ruta' && d.agente && d.ruta) host({ op: 'entrega', agente: d.agente, ruta: d.ruta });   /* que la prepare */
     var c = d.agente && d.ruta ? S.cartas[clave(d.agente, d.ruta)] : null;
     if (!c && d.agente && d.ruta) for (var k in S.cartas) { var x = S.cartas[k]; if (x.agente === d.agente && cual(x) === d.ruta) { c = x; break; } }
-    var donde = c && c.n && c.n.parentNode ? c.n : S.grande.abierto && R.gPie ? R.gPie : R.w && R.w.globo;
+    var donde = c && c.n && c.n.parentNode ? c.n : S.grande.abierto && R.gPie && !R.gCol.classList.contains('plegada') ? R.gPie : R.w && R.w.globo;
     if (!donde || donde.hidden) return;
     var viejo = R.hecho; R.hecho = null;
     acomodar(function () {
@@ -1212,40 +1599,6 @@ var WSMEntregas = (function () {
     });
     setTimeout(function () { var h = R.hecho; if (h && h.parentNode) quitar(h, 200, function () { h.remove(); }); }, ok ? 2600 : 5200);
   }
-  /* «Pedir cambios» con tus palabras (tu respuesta en la barra, cuando lo último fue una entrega): la misma tarjeta
-     dice «Haciendo la v2 · «…»». → true si salió. */
-  function pedirCambioDe(agente, ruta, texto) {
-    var c = S.cartas[clave(agente, ruta)];
-    if (!c) for (var k in S.cartas) { var x = S.cartas[k]; if (x.agente === agente && cual(x) === ruta) { c = x; break; } }
-    if (!c || !String(texto || '').trim()) return false;
-    pedirCambio(c, String(texto).trim().slice(0, 1000));
-    return true;
-  }
-  /* que la tarjeta que está cambiando quede a la vista */
-  function seguirCambio(agente) {
-    for (var k in S.cartas) { var c = S.cartas[k]; if (c.agente === agente && c.cambio && c.n && c.n.parentNode) { aLaVistaN(c.hace); return; } }
-  }
-  /* ¿esa entrega la hizo su conversación de trabajo (un encargo o un «Pedir cambios»)? Entonces tu respuesta a ella va,
-     de entrada, como «Pedir cambios» a esa conversación; una que salió de la plática del monito sigue la plática. */
-  function deEncargo(agente, ruta) {
-    var c = S.cartas[clave(agente, ruta)];
-    if (c && c.deEncargo) return true;
-    return (S.encargos[agente] || []).some(function (e) {
-      return e.destino === ruta || (e.archivos || []).some(function (a) { return a.ruta === ruta; });
-    });
-  }
-  /* la entrega del último encargo terminado que ves en la burbuja (de ese agente), o null */
-  function entregaVisible(agente) {
-    var ids = visibles();
-    for (var i = ids.length - 1; i >= 0; i--) {
-      var e = buscar(ids[i]);
-      if (e && e.agente_ === agente && e.estado === 'listo' && (e.archivos || []).length) {
-        var a = e.archivos[e.archivos.length - 1], c = S.cartas[clave(agente, a.ruta)];
-        return { ruta: (c && cual(c)) || a.ruta, titulo: a.titulo || e.titulo || '' };
-      }
-    }
-    return null;
-  }
   /* ¿un encargo de ese agente trabaja en segundo plano? (el monito hace su gesto de trabajo) */
   function trabajaEnFondo(agente) {
     return (S.encargos[agente] || []).some(function (e) { return e.estado === 'trabajando'; });
@@ -1256,12 +1609,15 @@ var WSMEntregas = (function () {
     alAdjunto: alAdjunto, adjuntando: adjuntando, abrirGrande: abrirGrande, cerrarGrande: cerrarGrande,
     minimizar: minimizar, achicar: achicar, grandeFuera: grandeFuera, estadoGrande: estadoGrande, alElegir: alElegir,
     buscarAbrir: buscarAbrir, buscarCerrar: buscarCerrar, esperan: esperan, esperanDe: esperanDe, sitioFichas: sitioFichas, fichasDe: fichasDe,
-    pintarGrande: pintarGrande,
+    pintarGrande: pintarGrande, cerrarMenus: cerrarMenus, verCol: verCol, verMas: verMas, plegar: plegar,
+    menuMas: function () { return R.gMasN || null; },
     grandeListo: grandeListo, grandeAbierto: function () { return S.grande.abierto; }, zonas: zonasArrastre,
-    arrastrando: arrastrando, hecho: hecho, pendientes: pendientes, s: S, pedirCambioDe: pedirCambioDe,
-    seguirCambio: seguirCambio, trabajaEnFondo: trabajaEnFondo, deEncargo: deEncargo, entregaVisible: entregaVisible,
+    arrastrando: arrastrando, hecho: hecho, pendientes: pendientes, s: S,
+    trabajaEnFondo: trabajaEnFondo,
     piezasDentro: piezasDentro,
-    toque: toque, gesto: gesto, cerrarToque: cerrarToque, cuenta: cuenta, nombre: nombre };
+    toque: toque, gesto: gesto, cerrarToque: cerrarToque, cuenta: cuenta, nombre: nombre, escondido: escondido,
+    enFicha: enFicha, verPropuesta: verPropuesta, vencio: vencio, alDejarDeVer: alDejarDeVer, sinLeer: sinLeer, leido: leido,
+    toques: toques };
   M.alHost = null;
   for (var k in W) M[k] = W[k];
   return M;

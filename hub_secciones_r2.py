@@ -111,7 +111,7 @@ def preferencias_locales():
 
     claves = [f["key"] for f in settings.hub_pins_resolved()]
     claves = dict.fromkeys(("ui.theme", "ui.background", "ui.brightness", "ui.redlight",
-                           "ui.autostart", "ui.navegador_al_iniciar", "ui.un_color", *claves))
+                           "ui.autostart", "ui.un_color", *claves))
     filas = []
     for clave in claves:
         spec = settings._BY_KEY[clave]
@@ -154,7 +154,7 @@ def ajustes_filas(s):
         f["der"], f["der_c"] = der, (C["tx3"] if f.get("dim") else a["c"])
         out.append(f)
     g("General")
-    for r in ("aj:idioma", "aj:riel", "aj:mouse"):
+    for r in ("aj:idioma", "aj:riel", "aj:mouse") if D.chat_del_hub() else ("aj:idioma", "aj:mouse"):
         if r in base:
             fila(base[r])
     preferencias = (d.get("preferencias") or {}).get("filas") or []
@@ -169,7 +169,9 @@ def ajustes_filas(s):
     fila({"rid": "aj:cara", "titulo": "La cara y el color de %s" % a["n"], "opciones": [], "actual": "",
           "nota": "Se cambian en Agentes › Apariencia: Enter te lleva.", "ir": "agentes"}, der="Agentes ›")
     g("Permisos")
-    for r in ("aj:perm", "aj:modelo", "aj:esfuerzo"):
+    # el modelo y el esfuerzo son los del chat del hub (su conversación directa): con el chat en pausa no salen (cada
+    # agente se abre con su programa oficial, que elige su modelo a su manera)
+    for r in ("aj:perm", "aj:modelo", "aj:esfuerzo") if D.chat_del_hub() else ("aj:perm",):
         if r in base:
             fila(base[r])
     g("Usuarios")
@@ -212,7 +214,8 @@ def ajustes_filas(s):
     est, txt = CX.linea(s)
     fila({"rid": "aj:cx", "titulo": "Estado por motor", "opciones": [], "actual": "",
           "nota": "Lo que Workspace conecta por dentro en cada motor (sus herramientas, sus avisos, sus skills, el "
-                  "canal de la página y la protección). Se revisa sola al abrir, sin IA; aquí se ve y se arregla.",
+                  "canal del Compañero si lo tienes y la protección). Se revisa sola al abrir, sin IA; aquí se ve y se "
+                  "arregla.",
           "accion": "rejilla"},
          der=txt.split(" ", 1)[0] if est else "…")
     if (s.get("seccion") or {}).get("kind") == "ajustes" and est in ("tuyo", "roto"):
@@ -228,7 +231,7 @@ def ajustes_filas(s):
               "actual": ("en " + mot) if mot else "en ningún motor todavía",
               "nota": ("Es de Workspace: lo pone en su propio perfil de ese motor." if de_ws else
                        ("Workspace la registra." if c.get("registrada") else "Workspace no la registra.") +
-                       " Las conexiones se agregan y se quitan en la página (Conexiones)."),
+                       " Agregarlas o quitarlas todavía no está en el hub."),
               "dim": True, "mcp": c}, der=mot or "—")
     return _busca(s.get("seccion"), out)
 
@@ -397,9 +400,9 @@ TECLAS = (
                          ("q", "sale (fuera de la caja de escribir)"), ("F1", "esta ayuda"), ("^C", "sale"))),
     ("Inicio", (("←→", "otro agente (llega deslizándose)"), ("↑↓", "su motor (el selector ▲▼ de su tarjeta)"),
                 ("Enter", "conversar, o lo que necesite su motor (p. ej. iniciar sesión)"),
-                ("s", "sus sesiones (su programa oficial)"), ("n", "la versión del navegador"),
+                ("s", "sus sesiones (su programa oficial)"),
                 ("Tab", "las secciones (Esc: de vuelta a la tarjeta)"), ("letras", "buscan un agente o una sección"),
-                ("/", "buscar (aunque sea s, n o q)"), ("1-9", "ese agente, directo"))),
+                ("/", "buscar (aunque sea s o q)"), ("1-9", "ese agente, directo"))),
     ("Las secciones de Inicio", (("←→", "otra sección"), ("↓", "sus partes (General, Tono…)"), ("↑", "de vuelta"),
                                  ("Enter", "la abre"))),
     ("Agentes › Tablero", (("←→", "el agente (la columna)"), ("↑↓", "el motor (la fila)"),
@@ -420,6 +423,31 @@ TECLAS = (
     ("Listas y secciones", (("letras", "filtran la lista"), ("↑↓", "lo elegido"),
                             ("←→", "filtros u opciones"), ("Enter", "lo hace"))),
 )
+#: Los grupos que son del chat del hub (su conversación directa, su caja, sus pestañas y su riel): con el chat en pausa
+#: no se ven (cada agente se abre con su programa oficial).
+GRUPOS_CHAT = ("La caja de escribir", "La conversación", "Sus pestañas", "El riel")
+#: Sus sesiones (S-1), donde se abre cada agente con el chat en pausa.
+TECLAS_S1 = ("Sus sesiones", (("↑↓", "una sesión, o «+ Nueva sesión»"),
+                              ("Enter", "la abre en su programa oficial, con el motor elegido"),
+                              ("a", "la archiva (u: deshace)"), ("1-9", "esa sesión, directo"), ("Esc", "regresa")))
+
+
+def teclas_ayuda():
+    """Ayuda › Las teclas: TECLAS o, con el chat del hub en pausa (lo de un cliente), sin sus grupos y con lo que hace
+    Enter en Inicio, 1-9 y el Tablero: abrir sus sesiones con su programa oficial (S-1)."""
+    if D.chat_del_hub():
+        return TECLAS
+    cambia = {("Inicio", "Enter"): "sus sesiones con su programa oficial (o lo que necesite su motor)",
+              ("Inicio", "1-9"): "las sesiones de ese agente, directo",
+              ("Agentes › Tablero", "Enter"): "lo del cruce: abrirlo, usarlo o iniciar sesión"}
+    out = []
+    for grupo, ks in TECLAS:
+        if grupo in GRUPOS_CHAT:
+            continue
+        out.append((grupo, tuple((k, cambia.get((grupo, k), txt)) for k, txt in ks)))
+        if grupo == "Inicio":
+            out.append(TECLAS_S1)
+    return tuple(out)
 
 
 def _manual():
@@ -472,9 +500,10 @@ def ayuda_filas(s):
     if s.get("raton_posible"):
         out.append({"rid": "acc:mouse", "titulo": "Apagar el mouse" if s.get("raton") else "Prender el mouse",
                     "sub": "apagado, la terminal selecciona texto"})
-    out += [{"rid": "acc:riel", "titulo": "Solo los monitos" if s.get("riel_nombres") else "Los nombres en el riel",
-             "sub": "también ^B o arrastrando su borde"},
-            {"tipo": "grupo", "cat": "Comandos"},
+    if D.chat_del_hub():                              # el riel es del chat del hub (en pausa: solo desarrollo)
+        out.append({"rid": "acc:riel", "titulo": "Solo los monitos" if s.get("riel_nombres") else
+                    "Los nombres en el riel", "sub": "también ^B o arrastrando su borde"})
+    out += [{"tipo": "grupo", "cat": "Comandos"},
             {"rid": "ay:comandos", "titulo": "Lo que escribes en la terminal", "sub": "los de `workspace`"},
             {"tipo": "grupo", "cat": "Documentación"}]
     out += [{"rid": "ay:doc:" + n, "titulo": t, "sub": ""} for n, t, _p in _manual()]
@@ -501,7 +530,7 @@ def ayuda_detalle(L, s, M, sec):
     if sel == "ay:teclas":
         T.put(ix, y + 1, "Las teclas", C["tx"], True)
         yy = y + 3
-        for grupo, ks in TECLAS:
+        for grupo, ks in teclas_ayuda():
             if yy >= y_fin - 1:
                 break
             T.put(ix, yy, grupo.upper(), C["tx3"], True)
@@ -534,7 +563,7 @@ def ayuda_detalle(L, s, M, sec):
         doc = next((d for d in _manual() if d[0] == n), (n, n, ""))
         T.put(ix, y + 1, corto(doc[1], iw), C["tx"], True)
         S.parrafo(T, ix, y + 3, doc[2] or "", iw, C["tx2"], 8)
-        B.boton(L, s, ix, y_fin - 3, "Leerla en la página ↗", "acc:pagina", B.P2, foco=True, wmin=iw, a=a)
+        T.put(ix, y_fin - 2, corto("Completa en manual/es/%s (la carpeta de Workspace)." % n, iw), C["tx3"])
     elif sel.startswith("ay:nov:"):
         k = int(sel[7:])
         nov = _novedades()
@@ -582,7 +611,7 @@ def agentes_detalle(L, s, M, sec):
                   ((s.get("errores") or {}).get("tono:" + aid) or "Sin datos."), C["tx3"])
             return
         if "/api/front/tono" in (s.get("sin_ruta") or ()):
-            T.put(ix, y2 + 2, "Cambiarlo desde aquí: esta página no lo deja todavía.", C["tx3"])
+            T.put(ix, y2 + 2, "Cambiarlo desde aquí: el servidor local todavía no lo deja (se actualiza).", C["tx3"])
         yy = y2 + 3
         niveles = d.get("niveles") or {}
         for dial in d.get("diales") or []:
@@ -896,6 +925,8 @@ def tablero_accion(s, b, mid):
     m = next((x for x in _motores(s) or () if x.get("id") == mid), None)
     actual = b.get("motor") or b.get("mid")
     if m is None or (mid == actual and I.usable(m)):
+        if not D.chat_del_hub():                      # sus sesiones con su programa oficial (S-1)
+            return "Abrir %s  ↵" % b["n"], "conversar"
         return "Conversar con %s  ↵" % b["n"], "conversar"
     if I.usable(m):
         return "Usar %s con %s  ↵" % (D.nombre_motor(mid), b["n"]), "usar"
@@ -1002,8 +1033,11 @@ def tablero_detalle(L, s, M, sec):
     lab, k = tablero_accion(s, b, mid)
     yb = max(y + 8, y + alto - 7)
     B.boton(L, s, ix, yb, lab, "acc:tablero", B.P2, foco=True, wmin=iw, a=b)
-    nota = {"conversar": "Su conversación, con el motor que ya usa.",
-            "usar": "Su conversación sigue con %s desde su siguiente mensaje." % D.nombre_motor(mid),
+    chat = D.chat_del_hub()
+    nota = {"conversar": "Su conversación, con el motor que ya usa." if chat else
+                         "Sus sesiones, con su programa oficial y el motor que ya usa.",
+            "usar": ("Su conversación sigue con %s desde su siguiente mensaje." if chat else
+                     "Sus sesiones nuevas abren con %s.") % D.nombre_motor(mid),
             "login": "Abre el inicio de sesión oficial de %s; al volver, Workspace lo revisa." % D.nombre_motor(mid),
             "instalar": "Motores y conexiones te dice cómo instalarlo.",
             "revisar": (m or {}).get("estado_texto") or "Motores y conexiones te dice qué le falta."}[k]

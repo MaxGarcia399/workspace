@@ -6,8 +6,8 @@
 .wsmm>*{pointer-events:auto}
 .wsmm-tarjeta{position:relative;width:min(356px,calc(100vw - 28px));background:var(--card);border:1px solid var(--line);border-radius:20px;
   border-bottom-right-radius:8px;box-shadow:0 0 0 .5px rgba(0,0,0,.45),0 2px 6px rgba(0,0,0,.26),0 8px 18px -12px rgba(0,0,0,.55);padding:12px 15px 13px;transform-origin:100% 100%;
-  font:14.5px/1.5 var(--sans);color:var(--tx);animation:wsmm-pop .44s cubic-bezier(.2,.9,.25,1.15) both}
-.wsmm-tarjeta.sale{animation:wsmm-sale .24s steps(5) forwards;pointer-events:none}
+  font:14.5px/1.5 var(--sans);color:var(--tx);animation:wsmm-pop var(--wsm-entra,240ms) var(--wsm-resorte,ease-out) both}
+.wsmm-tarjeta.sale{animation:wsmm-sale var(--wsm-sale,160ms) var(--wsm-cae,ease-in) forwards;pointer-events:none}
 .wsmm-cab{display:flex;align-items:center;gap:8px;min-height:24px;padding-right:26px;font-size:12.5px;color:var(--tx3)}
 .wsmm-cab b{color:var(--warn);font-weight:650;font-size:12.5px}
 .wsmm-ico{flex:none;fill:var(--warn);shape-rendering:crispEdges}
@@ -31,14 +31,16 @@
 /* el ojito: una píldora chica junto al nido mientras mira */
 .wsmm-ojo{display:flex;align-items:center;gap:8px;height:32px;padding:0 13px 0 10px;border-radius:999px;background:var(--card);
   border:1px solid color-mix(in srgb,var(--c) 45%,var(--line));box-shadow:0 2px 6px rgba(0,0,0,.26),0 6px 16px -8px rgba(0,0,0,.5),0 0 0 3px color-mix(in srgb,var(--c) 14%,transparent);
-  font:650 12.5px/1 var(--sans);color:var(--tx);white-space:nowrap;transform-origin:100% 50%;animation:wsmm-pop .38s cubic-bezier(.2,.9,.25,1.15) both}
-.wsmm-ojo.sale{animation:wsmm-sale .24s steps(5) forwards}
+  font:650 12.5px/1 var(--sans);color:var(--tx);white-space:nowrap;transform-origin:100% 50%;animation:wsmm-pop var(--wsm-entra-chica,200ms) var(--wsm-resorte,ease-out) both}
+.wsmm-ojo.sale{animation:wsmm-sale var(--wsm-sale-chica,140ms) var(--wsm-cae,ease-in) forwards}
 .wsmm-ojo-svg{flex:none;fill:var(--c);shape-rendering:crispEdges;animation:wsmm-parpadea 3.2s steps(1) infinite}
 .wsmm-ojo-svg .pupila{animation:wsmm-mira 2.4s steps(4) infinite alternate}
 @keyframes wsmm-mira{from{transform:translateX(-2px)}to{transform:translateX(2px)}}
 @keyframes wsmm-parpadea{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.15)}}
 .wsmm-ojo-svg{transform-origin:50% 50%}
 
-@keyframes wsmm-pop{0%{opacity:0;transform:translateY(12px) scale(.6)}60%{opacity:1;transform:translateY(0) scale(1.06)}100%{opacity:1;transform:none}}
-@keyframes wsmm-sale{from{clip-path:inset(0 0 0 0);opacity:1}to{clip-path:inset(100% 0 0 0);opacity:0}}
+/* el lenguaje de todo el Compañero (10_escritorio.css): entra con resorte suave desde el nido, sale más corto; solo
+   transform y opacity (antes: escala de .6 con rebote y una salida recortada con clip-path) */
+@keyframes wsmm-pop{from{opacity:0;transform:translateY(8px) scale(.96)}}
+@keyframes wsmm-sale{to{opacity:0;transform:translateY(6px) scale(.97)}}
 @media (prefers-reduced-motion:reduce){.wsmm-tarjeta,.wsmm-ojo,.wsmm-ojo-svg,.wsmm-ojo-svg .pupila,.wsmm-pts i{animation:none!important}}

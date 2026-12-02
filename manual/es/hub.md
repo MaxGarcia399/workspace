@@ -1,9 +1,14 @@
 # El hub y sus teclas
 
 El **hub** es lo que ves al escribir `workspace`. Abre en **Inicio**: arriba, **Buscar**,
-**Navegador**, **Guía** y ✕; en medio, la tarjeta del agente elegido (su monito, su nombre y su
-motor) con **Conversar** y **Sesiones**; abajo, una fila con las secciones. La primera vez que lo
+**Compañero** (en la Mac y en Windows), **Guía** y ✕; en medio, la tarjeta del agente elegido (su monito, su nombre y su
+motor) con **Abrir** y **Sesiones**; abajo, una fila con las secciones. La primera vez que lo
 abres sale una guía corta; la vuelves a ver con `?` o con **Guía**.
+
+Cada agente se abre en su programa oficial (Claude Code, Codex…): **Abrir** te enseña sus sesiones
+para empezar una nueva o seguir una de antes, con el motor que elegiste. El chat dentro del hub
+quedó en pausa; lo que platicaste ahí sigue guardado (con Claude Code y OpenCode lo retomas en su
+lista de sesiones).
 
 Si todavía no tienes agentes, el hub abre con la tarjeta para agregar el primero.
 
@@ -47,28 +52,57 @@ La lista completa, según dónde estás, está en **Ayuda › Teclas** (o F1). L
 | Esc | regresar un nivel |
 | `q` | salir (fuera de la caja de escribir) |
 
-En Inicio, ← → traen al agente de al lado y ↑ ↓ cambian su motor (se guarda solo). Enter
-conversa, o hace lo que necesite su motor (por ejemplo, iniciar sesión). La tecla `s` abre sus
-sesiones de su programa oficial y la `n`, la versión del navegador. Las demás letras buscan un
-agente o una sección; `/` busca aunque escribas `s`, `n` o `q`.
+En Inicio, ← → traen al agente de al lado y ↑ ↓ cambian su motor (se guarda solo). Enter abre
+sus sesiones de su programa oficial, o hace lo que necesite su motor (por ejemplo, iniciar sesión).
+La tecla `s` también abre sus sesiones. Las demás letras buscan un agente o una sección; `/` busca aunque
+escribas `s` o `q`.
 
 ## Las cifras
 
-Las cifras `1` … `9` llevan directo a ese agente, en el orden de tus agentes: el primero es `1`,
+Las cifras `1` … `9` abren directo las sesiones de ese agente, en el orden de tus agentes: el primero es `1`,
 el segundo `2`, y así. Del décimo en adelante, usa las flechas o la búsqueda. `q` sale a tu
 terminal.
 
-## Workspace en el navegador
+## Tu Compañero
 
-**Navegador ↗** (arriba en Inicio, o la tecla `n`) abre tu navegador en la página local de
-Workspace, solo en esta computadora, y el hub se queda donde estaba. Hay una sola página por
-computadora: si ya está abierta (desde otro hub o con `workspace web`), se vuelve a abrir esa. Se
-cierra con «Apagar» en la página, y se apaga sola si pasa un día sin que nadie la use. Para que se
-abra sola cada vez que abres Workspace en una terminal, enciende **Abrir Workspace en el
-navegador al iniciar** en Ajustes › General: solo lo hace si no tienes otro hub abierto en esta
-computadora.
+**Workspace Compañero** es la app de escritorio de Workspace, en la Mac y en Windows: un monito en
+una esquina de tu pantalla con el que le pides cosas a tus agentes sin dejar lo que haces. Lleva sus
+propias conversaciones (su historial, sus borradores, su motor y sus encargos), aparte de las de la
+terminal: lo que le pides nunca entra a tu conversación de la terminal.
 
-La página está en español. Si tu idioma es otro, te lo dice en una línea.
+Arriba en Inicio, **Compañero · visible**, **· oculto** o **· apagado** dice cómo está. Un clic (o
+Enter con el foco ahí) lo esconde si se ve, lo enseña si está escondido y, si está apagado, lo abre.
+Lo mismo desde una terminal: `python3 escritorio/abrir.py mostrar`, `ocultar` o `estado` (en
+Windows, `python`).
+
+- **Fichas.** Los permisos de su motor y lo que te pregunta salen como fichas junto a él, del color
+  de su agente y con un medidor de qué tan delicado es cada pedido. Se contestan con un clic;
+  «Ver comando» enseña el comando entero. Nada se abre solo: el chat se abre cuando tú lo abres.
+- **Encargos.** Cuando le pides un entregable, el agente te lo propone en una tarjeta y solo se
+  encarga con tu clic. Mientras trabaja ves su avance; al terminar, la entrega se abre, se copia o
+  se muestra en su carpeta. Si le pides un cambio, la versión nueva sale junto a la anterior.
+- **Minichat y ventana grande.** ⤢ abre la ventana grande: tus agentes a la izquierda, la plática
+  al centro y, a la derecha, lo que te espera, lo que está en proceso y tus entregas. Tus
+  borradores pasan de una a otra.
+- **Pizarra.** Para explicarte una idea (pasos, una lista, una comparación), el agente te la dibuja
+  en una pizarra que puedes mover.
+- **Voz, en la Mac.** Mantén ⌥ ⌘ (o el clic sobre el monito), habla y suelta: se manda, con 1.5 s
+  para cancelar con Esc. Lo que dices se transcribe en tu Mac. ⌥ ⌘ necesita el permiso de
+  Accesibilidad; sin él, mantén el clic sobre el monito. Para dictar sin mandar, usa el micrófono
+  de la caja.
+- **No mira tu pantalla.** Por ahora no mira ni señala lo que tienes enfrente, así que no te pide
+  Grabación de pantalla.
+
+| | Mac | Windows |
+|---|---|---|
+| Llamarlo | ⌥ Espacio | Ctrl+Alt+Espacio |
+| Fichas, encargos, entregas, ventana grande y pizarra | ✅ | ✅ |
+| Hablarle | ✅ con ⌥ ⌘ | ❌ todavía no |
+| Vista rápida, «Mandar a…» y arrastrar una entrega | ✅ | ❌ todavía no |
+| Qué necesita | macOS 14 o más nuevo y las herramientas de línea de comandos de Apple (`xcode-select --install`); la primera vez se arma y tarda un par de minutos | el WebView2 de Microsoft (lo trae Windows 11; en Windows 10 llega con Edge) |
+
+En Linux todavía no hay Compañero. Workspace ya no tiene una versión en el navegador: lo usas aquí,
+en el hub, y en tu Compañero.
 
 ## Revisión de skills visible
 

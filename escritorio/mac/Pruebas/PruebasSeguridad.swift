@@ -77,7 +77,10 @@ func colores() {
     igual(color("presionar", [d(rol: "AXButton", etiqueta: "Guardar cambios", url: "https://crm.ejemplo.com/x")]).color, .naranja, "Guardar en un sitio: naranja")
     igual(color("presionar", [d(rol: "AXButton", etiqueta: "Guardar")]).color, .naranja, "Guardar en una app: naranja (puede reemplazar)")
     igual(color("presionar", [d(rol: "AXButton", etiqueta: "Merge pull request", url: "https://github.com/x/y/pull/1")]).color, .naranja, "en un sitio, un botón cualquiera: naranja")
-    igual(color("presionar", [d(rol: "AXButton", etiqueta: "Siguiente", url: "https://portal.sat.gob.mx/x")]).color, .naranja, "en un sitio, un botón «Siguiente»: naranja (su nombre lo escribió el sitio)")
+    // A2 (C5-a) · en un sitio, la lista corta de «controles de ver» (reproducir, pausar, siguiente, ver más…) es de un toque
+    // (ámbar, con el nombre real y el sitio en la ficha; coral si no venía en tu mensaje). Antes: todo botón web, naranja.
+    igual(color("presionar", [d(rol: "AXButton", etiqueta: "Siguiente", url: "https://portal.sat.gob.mx/x")]).color, .amarillo, "en un sitio, «Siguiente» es un control de ver: amarillo (A2, C5-a)")
+    igual(color("presionar", [d(rol: "AXButton", etiqueta: "Continuar", url: "https://portal.sat.gob.mx/x")]).color, .naranja, "en un sitio, un botón que no es de la lista: naranja (su nombre lo escribió el sitio)")
     var enlace = d(rol: "AXLink", etiqueta: "Facturas", url: "https://portal.sat.gob.mx/x")
     igual(color("presionar", [enlace]).color, .naranja, "un enlace sin dirección conocida: naranja")
     enlace.enlace = "https://portal.sat.gob.mx/facturas"
@@ -557,8 +560,11 @@ func endurecer() {
     igual(color("presionar", [d(rol: "AXTab", etiqueta: "Enviar")]).color, .naranja, "una pestaña con nombre de mandar: naranja")
     igual(color("presionar", [d(rol: "AXTab", etiqueta: "Detalles")]).color, .amarillo, "una pestaña: amarillo")
     // en la web: el nombre lo escribió el sitio; solo el sitio es confiable
-    for n in ["Siguiente", "Ver más", "Buscar", "Cancelar"] {
+    for n in ["Buscar", "Cancelar", "Mostrar", "Filtrar"] {
         igual(color("presionar", [d(rol: "AXButton", etiqueta: n, url: "https://tienda.example/carrito")]).color, .naranja, "web: «\(n)»: naranja")
+    }
+    for n in ["Siguiente", "Ver más"] {           // A2 (C5-a): los controles de ver, y solo ellos
+        igual(color("presionar", [d(rol: "AXButton", etiqueta: n, url: "https://tienda.example/carrito")]).color, .amarillo, "web: «\(n)» es un control de ver: amarillo")
     }
     var l = d(rol: "AXLink", etiqueta: "Siguiente", url: "https://tienda.example/carrito")
     l.enlace = "https://otra.example/x"

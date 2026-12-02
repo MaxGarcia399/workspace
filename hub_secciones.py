@@ -288,7 +288,7 @@ def _lista_sesiones(L, s, M, filas, sel, sin):
             T.put(xl + 2, yy, "◆", a["c"], True)
             nombre, motor = "Conversación directa", a.get("motor") or a.get("mid")
             cuando = ("ahora" if a.get("st") == "trabaja" else "")
-            ult = "Aquí y en la página" + (" · " + D.limpio(a["ultimo"]) if a.get("ultimo") else "")
+            ult = "Aquí, en el hub" + (" · " + D.limpio(a["ultimo"]) if a.get("ultimo") else "")
         else:
             r = f["r"]
             ico, ic, pal, pc, pb = _est_ses(r, a)
@@ -336,7 +336,7 @@ def _detalle_sesion(L, s, M, filas, sel):
         D._linea_corta(T, ix, y + 2, [("◆ ", a["c"], True), (pal, pc, pb)], ix + iw)
         kv(T, ix, y + 4, "Agente", a["n"], limite=ix + iw)
         kv(T, ix, y + 5, "Motor", [(D.nombre_motor(a.get("motor") or a.get("mid")), C["tx"], False),
-                                   (" · aquí y en la página", C["tx3"], False)], limite=ix + iw)
+                                   (" · aquí, en el hub", C["tx3"], False)], limite=ix + iw)
         yy = y + 7
         if a.get("ultimo"):
             T.put(ix, yy, "LO ÚLTIMO", C["tx3"], True)
@@ -348,7 +348,7 @@ def _detalle_sesion(L, s, M, filas, sel):
             B.boton(L, s, ix, yb + 3, "Abrir en su motor ↗", "acc:abrir", B.P2, ancho=mitad, a=a)
             B.boton(L, s, ix + mitad + 1, yb + 3, "+ Nueva sesión", "acc:nueva", B.P2, ancho=iw - mitad - 1, a=a)
             yb += 7
-        parrafo(T, ix, yb, "La conversación directa vive aquí y en la página. Cada sesión vive en el programa de "
+        parrafo(T, ix, yb, "La conversación directa vive aquí, en el hub. Cada sesión vive en el programa de "
                            "su motor.", iw, maximo=max(0, y + alto - 1 - yb))
         return
     r = f["r"]
@@ -478,13 +478,29 @@ def skills_detalle(L, s, M, sec):
     corre = D.vigente_en(s)
     sin = "/api/v2/skill" in (s.get("sin_ruta") or ())
     yb = max(yy, y + alto - 9)
+    if yb + 6 < y + alto and not D.chat_del_hub():
+        # el chat del hub en pausa: «Usar» abre una sesión nueva de su programa oficial con la skill de primer mensaje;
+        # si su motor no recibe uno al abrir, no sale (se pide en sus sesiones)
+        motor = (s.get("foto") or {}).get("motor") or a.get("motor") or a.get("mid")
+        if corre:
+            B.boton(L, s, ix, yb, "Detener «%s»" % D.nombre_skill(corre.get("skill")), "acc:detener", B.P2,
+                    foco=True, wmin=iw, a=a)
+            nota = "Ya corre «%s»: espera a que termine o detenla." % D.nombre_skill(corre.get("skill"))
+        elif D.skill_en_cli(motor):
+            B.boton(L, s, ix, yb, "Usar", "acc:usar", B.P2, foco=True, wmin=iw, a=a)
+            nota = "Abre una sesión nueva de %s con la skill: ahí ves sus pasos y lo que te pregunte." % \
+                D.nombre_motor(motor)
+        else:
+            nota = "Úsala en su programa oficial: abre sus sesiones y pídesela por su nombre."
+        parrafo(T, ix, yb + (6 if corre or D.skill_en_cli(motor) else 0), nota, iw, B.OFF if corre else C["tx3"],
+                max(0, y + alto - yb - 7))
+        return
     if yb + 6 < y + alto:
         if corre:                                     # skills-cierre: la que corre se detiene aquí mismo
             B.boton(L, s, ix, yb, "Detener «%s»" % D.nombre_skill(corre.get("skill")), "acc:detener", B.P2,
                     foco=True, wmin=iw, a=a)
         else:
             B.boton(L, s, ix, yb, "Usar", "acc:usar", B.P2, foco=not sin, apagado=sin, wmin=iw, a=a)
-        B.boton(L, s, ix, yb + 3, "En la página ↗", "acc:pagina", B.P2, wmin=iw, a=a)
         nota = ("Ya corre «%s»: espera a que termine o detenla." % D.nombre_skill(corre.get("skill"))
                 if corre else (D.ACTUALIZANDO if sin else
                                "Arranca en su conversación: ahí ves sus pasos y lo que te pregunte."))
@@ -752,15 +768,15 @@ def _detalle_conexion(L, s, M, c):
     mot = ", ".join(D.nombre_motor(m) for m in c.get("motores") or []) or "ninguno todavía"
     kv(T, ix, y + 4, "Motores", mot, kw=10, limite=ix + iw)
     kv(T, ix, y + 5, "Workspace", "registrada" if c.get("registrada") else "no la registra", kw=10, limite=ix + iw)
-    parrafo(T, ix, y + 7, "Las conexiones se agregan y se quitan en la página (Conexiones); aquí se ve dónde "
-                          "está cada una.", iw)
+    parrafo(T, ix, y + 7, "Aquí se ve dónde está cada conexión (agregarlas o quitarlas todavía no está en el "
+                          "hub).", iw)
 
 
 # ── Ajustes ───────────────────────────────────────────────────────────────────
 PERMISOS = (("auto", "Automático", "Trabaja sin interrumpirte: su motor revisa cada paso y solo te pregunta lo "
                                    "arriesgado."),
             ("preguntar", "Preguntarme todo", "Te pide permiso antes de editar o de correr algo."))
-_NIVEL_OTRO = {"editar": "Editar sin preguntar (elegido en la página)", "sin_permisos": "Sin permisos, en su sandbox"}
+_NIVEL_OTRO = {"editar": "Editar sin preguntar (elegido antes)", "sin_permisos": "Sin permisos, en su sandbox"}
 
 
 def ajustes_filas(s):
@@ -801,7 +817,7 @@ def ajustes_filas(s):
                       "ruta": "/api/v2/ajuste"})
     idiomas = s.get("idiomas") or []
     filas.append({"rid": "aj:idioma", "titulo": "Idioma de Workspace", "opciones": [(c, n) for c, n in idiomas],
-                  "actual": s.get("idioma"), "nota": "La página y lo demás de Workspace (este hub sigue en español).",
+                  "actual": s.get("idioma"), "nota": "Lo demás de Workspace (este hub sigue en español).",
                   "dim": not idiomas})
     filas.append({"rid": "aj:riel", "titulo": "El riel", "opciones": [("monitos", "Solo monitos"),
                                                                        ("nombres", "Con nombres")],
@@ -989,7 +1005,8 @@ def _detalle_agente(L, s, M, sec, i):
             B.boton(L, s, ix, yb, "Guardar", "acc:guardar", B.P2, foco=True, ancho=mitad, a=b)
             B.boton(L, s, ix + mitad + 1, yb, "Cancelar", "acc:cancelar", B.P2, ancho=iw - mitad - 1, a=b)
         else:
-            B.boton(L, s, ix, yb, "Conversar con %s" % b["n"], "acc:conversar", B.P2, foco=True, wmin=iw, a=b)
+            B.boton(L, s, ix, yb, ("Conversar con %s" if D.chat_del_hub() else "Abrir %s") % b["n"], "acc:conversar",
+                    B.P2, foco=True, wmin=iw, a=b)
         if yb + 4 < y + alto:
             parrafo(T, ix, yb + 3, "Solo en esta computadora: su identidad y su memoria no cambian.", iw,
                     maximo=max(0, y + alto - yb - 4))
@@ -1114,13 +1131,16 @@ def filas(kind, s):
 
 VERBO = {"sesiones": "abre", "ayuda": "usa", "skills": "la usa", "motores": "verifica", "ajustes": "aplica",
          "agentes": "conversa", "calendario": "hecho"}
+#: Con el chat del hub en pausa (lo de un cliente): Enter en Agentes abre sus sesiones (S-1).
+VERBO_SIN_CHAT = {"agentes": "abre"}
 
 
 def teclas(sec, s):
     k = sec.get("kind")
     if sec.get("editando"):
         return [("Enter", "guarda"), ("Esc", "cancela")]
-    out = [("↑↓", "elige"), ("Enter", VERBO.get(k, "abre"))]
+    verbo = VERBO.get(k, "abre") if D.chat_del_hub() else VERBO_SIN_CHAT.get(k, VERBO.get(k, "abre"))
+    out = [("↑↓", "elige"), ("Enter", verbo)]
     if k == "sesiones":
         out.append(("←→", "filtro"))
     elif k == "ajustes":

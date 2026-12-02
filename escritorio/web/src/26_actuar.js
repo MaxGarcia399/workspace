@@ -39,6 +39,7 @@ var WSMActuar = (function () {
     return S.prendido && (!S.agentes || S.agentes.indexOf(elegido()) >= 0);
   }
   function interruptor() {
+    if (typeof WSMModo !== 'undefined') { WSMModo.pintar(false); return; }      /* sin píldora «Callado | Míralo»: lo decide el agente (28-nov) */
     var b = barra();
     if (!b || !puede()) { if (R.modo && R.modo.parentNode) R.modo.remove(); return; }
     if (!R.modo) {
@@ -65,9 +66,11 @@ var WSMActuar = (function () {
     S.agentes = d && Array.isArray(d.agentes) ? d.agentes.map(String) : null;
     var ms = (d && d.modos) || {};
     for (var k in ms) if (Object.prototype.hasOwnProperty.call(ms, k)) S.modos[k] = String(ms[k]);
+    if (typeof WSMModo !== 'undefined') WSMModo.poner({ modos: S.modos });
     interruptor();
   }
-  function modo(d) { if (d && d.agente) { S.modos[d.agente] = d.modo; if (d.agente === elegido()) pintarModo(d.modo); } }
+  function modo(d) { if (d && d.agente && typeof WSMModo !== 'undefined') { var o = {}; o[d.agente] = d.modo; WSMModo.poner({ modos: o }); return; }
+    if (d && d.agente) { S.modos[d.agente] = d.modo; if (d.agente === elegido()) pintarModo(d.modo); } }
 
   /* ---------- el aviso tranquilo (segundo plano): en el globito del toque, con Deshacer, y se va solo ---------- */
   function E() { return typeof WSMEntregas !== 'undefined' && WSMEntregas.toque ? WSMEntregas : null; }

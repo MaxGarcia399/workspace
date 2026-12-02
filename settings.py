@@ -497,18 +497,6 @@ SETTINGS_SCHEMA = (
      "applies": "install.set_terminal_autostart() reescribe el bloque del "
                 "greeter en ~/.zshrc (o el $PROFILE de PowerShell); "
                 "env WORKSPACE_NO_GREETER=1 desactiva el greeter pase lo que pase."},
-    {"key": "ui.navegador_al_iniciar", "group": "ui",
-     "label": "Abrir Workspace en el navegador al iniciar",
-     "type": "bool", "default": False,
-     "help": "Al abrir Workspace en una terminal, abre también «Workspace en "
-             "el navegador» (la página local, solo en esta computadora) — solo "
-             "si no hay otro hub abierto en esta máquina, y una vez por "
-             "terminal. Si la página ya está corriendo, la reusa. OFF "
-             "(default): solo se abre desde su fila del hub o con `workspace web`.",
-     "applies": "front._hub_al_abrir() al arrancar el hub: hub_presencia.al_abrir() "
-                "cuenta los otros hubs abiertos y localhost_fondo abre (o reusa) la "
-                "página desprendida, sin bloquear el hub. Siempre a la vista en "
-                "Personalización (hub_pins_resolved)."},
     {"key": "ui.lang", "group": "ui", "label": "Idioma",
      "type": "enum", "default": "es", "choices": ("es", "en"),
      "help": "Idioma de la interfaz que VE EL CLIENTE (menú del hub, "
@@ -685,13 +673,12 @@ SETTINGS_SCHEMA = (
      "type": "bool", "default": True,
      "help": "Abre cada motor con el paquete de Workspace por sesión (sus hooks, el MCP y "
              "las skills, por la vía oficial de cada motor y sin tocar su config global) y "
-             "anota sus momentos en el registro de eventos de la pestaña: así la página ve "
+             "anota sus momentos en el registro de eventos de la pestaña: así el hub ve "
              "su estado sin leer la pantalla. Se aplica al abrir el motor. ON de fábrica (el "
              "sistema nuevo); si lo apagas, los motores abren como antes y tu elección se "
              "respeta al actualizar.",
      "applies": "arquitectura/sesion.activo() al lanzar (engines/claude_code.launch e "
-                "interactive.run_official_cli_interactive); env WORKSPACE_PAQUETE=1/0 gana. "
-                "También desde la página: Configuración → General."},
+                "interactive.run_official_cli_interactive); env WORKSPACE_PAQUETE=1/0 gana."},
 
     # ── otros ──
     {"key": "otros.auto_update", "group": "otros",
@@ -1362,13 +1349,6 @@ def hub_pins_resolved():
         # (los pins guardados de antes no lo traen).
         if keys and "ui.un_color" not in keys:
             keys.append("ui.un_color")
-        # «Workspace en el navegador» al iniciar: siempre a la vista, junto a
-        # auto-abrir (los pins guardados de antes no lo traen).
-        if keys and "ui.navegador_al_iniciar" not in keys:
-            if "ui.autostart" in keys:
-                keys.insert(keys.index("ui.autostart") + 1, "ui.navegador_al_iniciar")
-            else:
-                keys.append("ui.navegador_al_iniciar")
         # Dentro de herdr: el ajuste que decide quién manda el tema, siempre a
         # la vista (fuera de herdr no aparece: ahí no hace nada).
         herdr_etq = ""

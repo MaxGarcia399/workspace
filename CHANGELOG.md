@@ -8,6 +8,122 @@ Cómo leer esto: cada versión tiene su número (`MAYOR.MENOR.PARCHE`). Un
 cambio de PARCHE arregla cosas; uno de MENOR trae funciones nuevas sin romper
 nada; uno de MAYOR avisa con tiempo si algo cambia de forma.
 
+## 0.11.0 — 2026-12-02
+
+Workspace queda en dos piezas: la terminal (el hub y `workspace`) y
+Workspace Compañero, la app de escritorio, que ahora se abre desde el hub en
+la Mac y en Windows.
+
+**Si ya usabas Workspace, esto cambia**
+- **El chat del hub queda en pausa: cada agente se abre en su programa oficial.**
+  «Abrir ↵» (también Enter, 1-9, el Tablero, Agentes y el final de «Agregar
+  agente») te lleva a sus sesiones: una nueva o una de antes, con el motor que
+  elegiste. Lo que platicaste en el hub sigue guardado; con Claude Code y
+  OpenCode lo retomas en su lista de sesiones. Si usabas el chat, el hub te lo
+  dice una vez.
+- **La página del navegador se quitó.** Workspace se usa en la terminal y en
+  el Compañero. El servidor local sigue, pero solo por dentro: ya no abre el
+  navegador. En Inicio, donde estaba su botón, ahora está el del Compañero.
+- **En la Mac, para hablarle al Compañero mantén ⌥ ⌘: ya no es ⌥ Espacio, y lo que dices se manda.**
+  ⌥ Espacio queda para abrir la barra y escribir. Para dictar sin mandar, usa
+  el micrófono de la caja o apaga «Al soltar ⌥ ⌘, mandar lo que dije» en el
+  menú del Compañero.
+
+**La terminal**
+- **«Abrir» te lleva a las sesiones de tu agente.** Ves su monito, con qué
+  programa se abre y sus sesiones; eliges una (1-9 o Enter) o «+ Nueva
+  sesión», y se abre su programa oficial con el motor que elegiste. En Skills,
+  «Usar» abre una sesión nueva con esa skill cuando su motor lo permite.
+- **Entrada fluida a las sesiones.** El paso de Inicio a las sesiones se
+  anima sin saltos (60 cuadros por segundo; 30 en Windows Terminal) y, tras un
+  clic en «Abrir» y una pausa larga, ya no se queda a medias.
+
+**El Compañero**
+- **El Compañero se abre desde el hub.** Arriba en Inicio, «Compañero · visible / oculto /
+  apagado»: un clic lo esconde, lo enseña o lo abre. En la Mac, la primera vez
+  se arma con las herramientas de línea de comandos de Apple y tarda un par de
+  minutos. ⌥ Espacio lo llama.
+- **El Compañero lleva sus propias conversaciones,** aparte de las de la terminal: su
+  historial, sus borradores, su motor y sus encargos. Lo que le pides al
+  Compañero nunca entra a tu conversación de la terminal.
+- **Un ayudante que trabaja por ti.** Cuando le pides un entregable, te lo
+  propone en una tarjeta y solo se encarga con tu clic. Mientras trabaja ves
+  cuánto lleva y qué está haciendo. Si en la plática le pides cambiar algo que
+  te entregó, la versión nueva sale junto a la anterior, en su misma tarjeta.
+  Con Codex, OpenCode, Copilot y Kiro un encargo ya no pide casillas: escribe
+  solo en su carpeta y, si necesita un comando o internet, te lo pregunta en
+  una línea.
+- **Fichas claras.** Salen como globo del monito, del color de su agente: el
+  mensaje primero, botones grandes y un medidor de tres barritas que dice qué
+  tan delicado es cada pedido. Todo se contesta con un clic. Si son varias,
+  sus caritas esperan en columna y, al contestar una, se abre la siguiente.
+- **Nada se abre solo.** Te avisa con fichas junto a él y el chat solo se abre
+  cuando tú lo abres. Lo que te avisa con el Compañero escondido te espera
+  hasta que lo muestras.
+- **Permisos claros.** Un permiso largo ya no te deja solo «No»: «Ver
+  comando» lo enseña entero (si es enorme, te dice cuánto no cupo) y puedes
+  decir «Sí». Las herramientas de Workspace ya no te piden permiso, como en la
+  terminal. Por ahora el Compañero no mira ni señala tu pantalla, así que no
+  te pide Grabación de pantalla.
+- **Minichat más alargado,** con un clip para adjuntar (ya no está en «⋯
+  Más») y sin la píldora «Callado | Míralo» ni botones de sugerencias. Después
+  de una entrega, lo que escribes sigue la plática; los cambios directos están
+  en los botones de la tarjeta. Tus borradores te siguen entre el minichat y
+  la ventana grande, aunque cierres el Compañero.
+- **Ventana grande nueva:** tus agentes a la izquierda, la plática al centro
+  y, a la derecha, siempre a la vista, lo que te espera, lo que está en
+  proceso (con su avance) y tus entregas.
+- **Habla y se manda.** Mantén ⌥ ⌘ (o el clic sobre el monito), habla y
+  suelta; tienes 1.5 s para arrepentirte con Esc, y la primera vez te avisa
+  que se manda. Si con ⌥ ⌘ apretadas tocas otra tecla o das un clic, no se
+  manda nada. Lo que dices se transcribe en tu Mac. ⌥ ⌘ necesita el permiso
+  de Accesibilidad, que el Compañero no te pide solo; sin él, te lo dice una
+  vez y puedes hablar manteniendo el clic sobre el monito.
+- **La pizarra:** para explicarte una idea (pasos, una lista, una
+  comparación, un antes y después), el agente te la dibuja en una pizarra del
+  color de su agente. Siempre se lee: si no cabe, se parte en pasos con
+  «Sigue». Tiene modo claro y oscuro y la puedes mover.
+
+**El Compañero en Windows**
+- **El Compañero llega a Windows.** Ábrelo en el hub (Inicio › Compañero) y
+  llámalo con Ctrl+Alt+Espacio. Usa el WebView2 de Microsoft, que trae
+  Windows 11 (en Windows 10 llega con Edge); no instala nada más.
+- **Lo que trae:** la plática con tus agentes; las fichas junto a él, que se
+  contestan con tu clic, y un número en su icono junto al reloj; su ventana
+  grande (⤢, con el marco de Windows; recuerda dónde la dejaste); tus
+  borradores; la pizarra; los encargos que el agente te propone desde la
+  plática, que solo se encargan con tu clic; y tus entregas, que se abren, se
+  copian o se muestran en el Explorador.
+- **Lo que todavía no:** la voz, y que el agente te abra documentos o te deje
+  un correo redactado. Tampoco Vista rápida, «Mandar a…» ni arrastrar una entrega.
+
+**Arreglos**
+- **Cada mensaje sale una vez, en la Mac y en Windows:** lo que mandas y lo
+  que contesta ya no se repiten (al volver a abrir el chat, con la ventana
+  grande, al reabrir la app, con lo que va en fila o tras un permiso), y al
+  minimizar ya no sale «sigue trabajando»: solo te avisa cuando termina o te
+  necesita.
+- **Encargos y permisos más seguros.** Un encargo se queda en su carpeta: se
+  revisa cada archivo que quiere cambiar, no solo el primero; la versión nueva
+  de una entrega respeta los permisos que dejaste desmarcados; un encargo ya
+  no lee ni guarda la memoria de tu agente; y lo que hace sin preguntarte se
+  revisa más estricto. En Windows, «Encargar» solo cuenta con tu clic, también
+  desde la tarjeta del chat.
+- **Cada respuesta va a su lugar.** Lo que va en fila es de su agente; si dos
+  encargos del mismo agente te preguntan algo, cada pregunta es de su encargo;
+  si un cambio a una entrega te necesita, su pregunta y sus botones salen en
+  su tarjeta; lo que ya viste de un encargo no vuelve a salir como pendiente
+  al reiniciar; y el pedido que corregiste viaja con su propuesta.
+- **Un aviso raro de un motor ya no congela al Compañero:** lo demás sigue
+  llegando.
+- **Pasar a esta versión no corta un encargo del Compañero.** Si el chat del
+  hub esperaba un permiso tuyo, se guarda y tu agente lo sabe al volver; si
+  algo no se pudo cerrar, se reintenta después en vez de decir que salió bien.
+- **Windows:** un solo Compañero abierto a la vez; cerrarlo nunca toca otro
+  programa; sus ajustes de lugar y tamaño se leen aunque otro programa los
+  haya guardado con otra codificación y, si se dañan, se apartan sin
+  borrarlos.
+
 ## 0.10.0 — 2026-11-23
 
 Trae también todo lo de la 0.9.1 y la 0.9.2 (abajo), que no salieron por

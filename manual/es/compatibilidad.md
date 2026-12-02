@@ -160,6 +160,9 @@ archivos), la sincronización y a los demás usuarios de la máquina.
 |---|---|---|---|
 | Dictado por voz (local) | ✅ si instalas whisper.cpp, su modelo y ffmpeg o sox | ❌ por ahora | ❌ por ahora |
 
+Workspace Compañero, la app de escritorio, tiene su propia tabla (Mac y Windows; en Linux todavía
+no hay) en [El hub › Tu Compañero](hub.md#tu-compañero).
+
 ## Límites actuales
 
 - **"Tú eliges el motor" es verdad a medias hoy.** Todos los motores abren agentes con la

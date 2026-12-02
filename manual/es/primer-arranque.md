@@ -5,7 +5,7 @@ Al terminar de instalar, Workspace se abre solo en la misma terminal (también l
 la **tarjeta para agregar tu primer agente**: uno nuevo, o uno que ya tienes («Ya tengo un
 agente»).
 
-La guía son cinco pasos sobre Inicio: tus agentes, su motor, cómo hablarle, las secciones y lo
+La guía son cinco pasos sobre Inicio: tus agentes, su motor, cómo abrirlo, las secciones y lo
 de arriba. Enter pasa al siguiente y Esc la cierra. La vuelves a ver con `?` o con **Guía**,
 arriba en Inicio.
 

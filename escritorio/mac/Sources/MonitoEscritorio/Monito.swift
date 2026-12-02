@@ -39,7 +39,7 @@ final class Atajo {
     private static var manejador: EventHandlerRef?
     static var alPulsar: (() -> Void)?
     static var alEsc: (() -> Void)?
-    /// Soltar ⌥ Espacio (voz: mantenerlo es hablar; Voz.swift).
+    /// Soltar ⌥ Espacio (mantenerlo es lo mismo que un toque: hablar es ⌥ ⌘; Voz.swift).
     static var alSoltar: (() -> Void)?
 
     /// Un solo manejador para los atajos de la app: reparte por su número (1 = ⌥ Espacio, 2 = Esc).
@@ -81,7 +81,7 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
     var menu: NSStatusItem?
     /// «Dejarlo ver mi pantalla (foto)…» (su palomita dice si ya puede).
     var menuVer: NSMenuItem?
-    var conPunto = false
+    var conPunto = 0
     var senal: DispatchSourceSignal?
 
     // el puente (escritorio/puente.py)
@@ -110,7 +110,8 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
     var manos: Manos!
     /// A0: la seguridad para actuar (Actuar.swift): el portero, la tarjeta de OK, los frenos y lo que guarda.
     var actuar: Actuar!
-    var capa: Capa!
+    /// La capa de señalar y de las marcas de un recorrido (Capa.swift): solo con las manos de pantalla (PantallaManos).
+    var capa: Capa?
     var servidor: ServidorManos?
     var manosListas = false
     /// El vuelo de señalar en curso: su número, su reloj de guardia y cómo terminarlo (el monito SIEMPRE regresa).
@@ -146,6 +147,8 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
     var enlace: CADisplayLink?
     /// La mudanza de lado: su número (una nueva cancela la de antes), lo que queda y la foto del nido que la tapa.
     var mudanza: (n: Int, s: Agarre.Soltado, fantasma: NSPanel?)?
+    /// A2 · lo último que el socio escribió en su burbuja (para «¿venía en tu mensaje?»): vale para el turno que abre.
+    var ultimoMensaje: (agente: String, texto: String, cuando: Date)?
     var mudanzas = 0
     var monitores: [Any] = []
     var ultimoRatonJS: CFTimeInterval = 0
@@ -175,11 +178,20 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
         }
         return ClicFicha.gastar(&ultimoClic, en: marco, ahora: ahora)
     }
-    /// La voz (Voz.swift): dictar en la caja, mantener ⌥ Espacio para hablar y «Léeme las respuestas».
+    /// La voz (Voz.swift): dictar en la caja, mantener ⌥ ⌘ para hablar y «Léeme las respuestas».
     var voz: Voz!
+    /// C3 · la bolita escondida (visible.json = false): ni monito, ni barra, ni ventana grande, ni fichas en pantalla.
+    var bolitaOculta = false
+    /// Lo último que se vio en visible.json (o que escribió esta app): solo lo que cambie se aplica.
+    var marcaVisible: BolitaVisible.Marca?
+    var relojVisible: Timer?
+    /// C4 · los borradores de las dos páginas (la burbuja y la ventana grande), por (agente, canal, conv).
+    var borradores: [String: Borradores.Uno] = [:]
 
+    /// El clip de la caja: abre el selector de archivos de la Mac (WKUIDelegate; la vista web no lo guarda).
+    let selector = SelectorArchivos()
     static let ancho: CGFloat = 470
-    static let alto: CGFloat = 680
+    static let alto: CGFloat = 860   // (1-dic) más alto: el minichat alargado; la app la achica si la pantalla no da
 
     init(opciones: Opciones) {
         op = opciones
@@ -194,17 +206,20 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
 
     // MARK: arrancar
     func applicationDidFinishLaunching(_ n: Notification) {
+        cargarBorradores()                                // C4: lo que dejaste escrito (antes de que cargue la página)
         armarPanel()
         armarManos()
         voz = Voz(monito: self)
         armarMenu()
         entregas = Entregas(monito: self)
         entregas.arrancar()
-        // un toque abre y cierra la barra; mantenerlo es hablar (VozLogica.Pulsacion)
+        // ⌥ Espacio: un toque abre o cierra la barra, para escribir (VozLogica.Pulsacion); hablar es mantener ⌥ ⌘
+        // (Voz.armarTeclas: con Accesibilidad; sin ella no funciona y la burbuja lo dice una vez)
         Atajo.alSoltar = { [weak self] in self?.voz.atajoSube() }
         if !op.sinAtajo && !atajo.registrar({ [weak self] in self?.voz.atajoBaja() }) {
             FileHandle.standardError.write("No pude registrar ⌥ Espacio (¿otra app ya lo usa?). Llama al monito con un clic.\n".data(using: .utf8)!)
         }
+        voz.armarTeclas()
         signal(SIGTERM, SIG_IGN)
         let s = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
         s.setEventHandler { NSApp.terminate(nil) }
@@ -226,6 +241,7 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
             }
         }
         if !op.medir.isEmpty { medicion = Medicion(monito: self, archivo: op.medir) }
+        vigilarVisible()                                  // C3: visible.json, al arrancar y cada segundo
         // el monito nunca toma el teclado al abrir (si lo lanzaron desde una terminal, macOS lo activa: se suelta)
         DispatchQueue.main.async { [weak self] in
             if NSApp.isActive { NSApp.deactivate() }
@@ -340,6 +356,7 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
         panel.ignoresMouseEvents = true
         panel.acceptsMouseMovedEvents = true
         if op.fantasma { panel.alphaValue = 0.02 }
+        Movimiento.apagado = op.fantasma                  // casi invisible para las pruebas: nada se anima
         panel.delegate = self
 
         let conf = WKWebViewConfiguration()
@@ -350,6 +367,7 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
         web = WKWebView(frame: panel.contentLayoutRect, configuration: conf)
         web.setValue(false, forKey: "drawsBackground")      // transparente: se ve la app de abajo
         web.navigationDelegate = self
+        web.uiDelegate = selector                            // el clip: el selector de archivos de la Mac
         // el WKWebView dentro de una caja: mientras lo arrastras junto al borde de otra pantalla, la ventana se queda en
         // una y el contenido se recorre (Agarre.ventana); su tamaño solo cambia con el del panel (colocar)
         let caja = NSView(frame: panel.contentLayoutRect)
@@ -357,8 +375,19 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
         panel.contentView = caja
         let url = URL(fileURLWithPath: op.html)
         web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        // el arranque: al frente pero transparente (su página aún no se pinta: nada de un cuadro vacío o a medias); al
+        // decir «listo», el nido aparece desde su lugar (aparecerAlArrancar). Si la página nunca contesta, igual se ve.
+        if !op.fantasma { panel.alphaValue = 0 }
         panel.orderFrontRegardless()
         ponerEn(nidoGuardado(), animar: false)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in self?.aparecerAlArrancar() }
+    }
+
+    /// El nido aparece la primera vez (o tras recargarse su página), cuando ya se pintó: entra desde su lugar con el
+    /// lenguaje de siempre (Movimiento.entra). Escondido (visible.json) no sale; ya a la vista, nada.
+    func aparecerAlArrancar() {
+        guard !op.fantasma, !bolitaOculta, panel.alphaValue < 1, !Movimiento.saliendo(panel) else { return }
+        Movimiento.entrar(panel, desde: nidoActual, espera: 0.05) {}
     }
 
     func armarMenu() {
@@ -368,8 +397,19 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
         if let b = it.button {
             b.image = NSImage(systemSymbolName: "face.smiling", accessibilityDescription: "Workspace Compañero")
             b.toolTip = "Workspace Compañero · ⌥ Espacio"
+            // A2 · MF-6: con la mano de tocar, se ve sin abrir nada (junto a la carita) y en el primer renglón del menú
+            b.title = CercoMano.marca(op.mano)
+            b.imagePosition = .imageLeading
+            if let r = CercoMano.renglon(op.mano) { b.toolTip = "Workspace Compañero · " + r }
         }
         let m = NSMenu()
+        if let r = CercoMano.renglon(op.mano) {
+            let fijo = NSMenuItem(title: r, action: nil, keyEquivalent: "")
+            fijo.isEnabled = false
+            fijo.toolTip = "Se prendió con --tocar en una copia de desarrollo. Al cerrar Compañero se apaga: no se queda guardada."
+            m.addItem(fijo)
+            m.addItem(.separator())
+        }
         let llamar = NSMenuItem(title: Compa.renglonMenu(abierto: false), action: #selector(menuLlamar), keyEquivalent: "")
         llamar.target = self
         llamar.toolTip = "Abierto, lo guarda con todo (su burbuja y su ventana grande). Guardado, lo trae como lo dejaste."
@@ -379,6 +419,7 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
         casa.target = self
         m.addItem(casa)
         m.addItem(.separator())
+        #if PANTALLA_MANOS
         let decir = NSMenuItem(title: "Decirle a mi agente qué tengo enfrente", action: #selector(menuDecir(_:)), keyEquivalent: "")
         decir.target = self
         decir.state = decirEnfrente ? .on : .off
@@ -390,6 +431,7 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
         ver.toolTip = "Otro permiso de la Mac (Grabación de pantalla). macOS lo vuelve a confirmar cada mes y pide reabrir Compañero."
         m.addItem(ver)
         menuVer = ver
+        #endif
         actuar?.agregarAlMenu(m)                          // A0: confianzas de hoy, vetados, «Puede tomar mi mouse»
         voz?.agregarAlMenu(m)                             // V3-b: «Léeme las respuestas» (apagado de fábrica)
         m.addItem(.separator())
@@ -417,21 +459,23 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
         gesto(.menu)
     }
 
-    /// [Contestar] en la ficha de una pregunta: su burbuja, con ese agente y la barra lista para escribir.
+    /// [Contestar] en la ficha de una pregunta (tu clic): su chat, con ese agente y la barra lista para escribir.
     func contestarPregunta(_ agente: String) {
-        js("try{var o=\(Permisos.json(["a": agente]));WSM.elegir(o.a,true);WSM.s.cerrado=false;WSM.pintarGlobo()}catch(e){}")
+        js("try{WSM.elegir(\(Permisos.json(["a": agente])).a,true)}catch(e){}")
         if !barraAbierta { abrirBarra() }
     }
 
-    /// El puntito en su carita de la barra de menú: hay fichas dobladas esperándote (P3-b).
-    func puntoEnBarra(_ hay: Bool) {
-        guard let b = menu?.button, hay != conPunto else { return }
-        conPunto = hay
-        b.imagePosition = hay ? .imageLeft : .imageOnly
-        b.attributedTitle = hay ? NSAttributedString(string: "●", attributes: [
-            .foregroundColor: NSColor(red: 0.94, green: 0.74, blue: 0.38, alpha: 1), .font: NSFont.systemFont(ofSize: 7), .baselineOffset: 6])
+    /// El puntito en su carita de la barra de menú (P3-b; 30-nov): las fichas que no ves (dobladas, o con el Compañero
+    /// escondido) y los toques que no has visto (encargos que terminaron, respuestas sin leer). De 2 en adelante, su número.
+    func puntoEnBarra(_ n: Int) {
+        guard let b = menu?.button, n != conPunto else { return }
+        conPunto = n
+        b.imagePosition = n > 0 ? .imageLeft : .imageOnly
+        b.attributedTitle = n > 0 ? NSAttributedString(string: PuntoBarra.titulo(n), attributes: [
+            .foregroundColor: NSColor(red: 0.94, green: 0.74, blue: 0.38, alpha: 1), .font: NSFont.systemFont(ofSize: n > 1 ? 9 : 7),
+            .baselineOffset: n > 1 ? 4 : 6])
             : NSAttributedString(string: "")
-        b.toolTip = hay ? "Workspace Compañero · tienes algo esperándote (un clic en el monito lo enseña)" : "Workspace Compañero · ⌥ Espacio"
+        b.toolTip = PuntoBarra.ayuda(n)
     }
 
     /// Lo que la burbuja ocupa en la pantalla ahora (su globo, su barra, su panel grande; sin el nido), o nil: la bandeja
@@ -455,15 +499,19 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
 
     /// «Dejarlo ver mi pantalla (foto)…»: la tarjeta de Grabación de pantalla, solo porque tú la pediste.
     @objc func menuVerPantalla(_ item: NSMenuItem) {
+        #if PANTALLA_MANOS
         if Permiso.grabacion.concedido { return }
         manos.permisos.pedir(.pantalla, tuyo: true)
+        #endif
     }
 
     func menuWillOpen(_ menu: NSMenu) {
         menuGuarda = abierto
         menuLlama?.title = Compa.renglonMenu(abierto: menuGuarda)
+        #if PANTALLA_MANOS
         menuVer?.state = Permiso.grabacion.concedido ? .on : .off
         menuVer?.title = Permiso.grabacion.concedido ? "Puede ver mi pantalla (foto)" : "Dejarlo ver mi pantalla (foto)…"
+        #endif
     }
     @objc func menuSalir() { NSApp.terminate(nil) }
 
@@ -524,6 +572,12 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
             bandeja?.deMotor(o)
             return
         }
+        // la pizarra (P3-c): el modo de Workspace (claro, oscuro o el del sistema) es para la app
+        if linea.contains("\"tema\""), let d = linea.data(using: .utf8),
+           let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], (o["t"] as? String) == "tema" {
+            manos?.pizarra.tema(o["modo"] as? String)
+            return
+        }
         let filtrada: String?? = entregas.map { $0.filtrar(linea) }      // E1: lo de entregas que es para la app
         guard let linea = filtrada ?? linea else { return }
         guard listo else { pendientes.append(linea); return }
@@ -537,17 +591,12 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
             }
             bandeja?.agentesLlegaron(((o["agentes"] as? [[String: Any]]) ?? []).compactMap { a in
                 guard let id = a["id"] as? String else { return nil }
-                return (id, (a["n"] as? String) ?? id, (a["c"] as? String) ?? "#8b5cf6")
+                return (id, (a["n"] as? String) ?? id, (a["c"] as? String) ?? "#8b5cf6", (a["f"] as? String) ?? "bolita")
             })
             actuar?.agentesLlegaron(l)                    // para su menú y el interruptor de la burbuja
             Entregables.usar(((o["entregables"] as? [Any]) ?? []).compactMap { $0 as? String })     // T1-b: las limpia el portero
         }
-        // una pregunta del agente también es una ficha (sin su texto: se contesta en su burbuja)
-        if linea.contains("\"pregunta\""), let d = linea.data(using: .utf8),
-           let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], (o["t"] as? String) == "pregunta",
-           let a = o["agente"] as? String {
-            bandeja?.pregunta(agente: a, hay: o["id"] is String && (o["en_terminal"] as? Bool) != true)
-        }
+        // (una pregunta del agente es una ficha solo si su chat está cerrado: lo decide la burbuja, op «pide», 30-nov)
         if !probado && !op.probar.isEmpty && (linea.contains("\"t\": \"agentes\"") || linea.contains("\"t\":\"agentes\"")) {
             probado = true
             let a = (try? JSONSerialization.data(withJSONObject: [op.agente, op.probar])).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
@@ -564,13 +613,17 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
         switch k {
         case "listo":
             listo = true
+            bandeja?.toques = 0                           // la burbuja (re)cargada vuelve a contar sus toques (op «toques»)
+            if bolitaOculta { js(Monito.avisoEscondido(true)) }   // 1-dic: abrió escondida: sus toques esperan a que lo muestres
             js("WSM.lado('\(lado.h)','\(lado.v)')")
             js(Contrato.saludo(guion: !op.guion.isEmpty))     // la app se presenta: su versión y lo que sabe hacer
+            if let b = borradoresJS { js(b) }                 // C4: tus borradores (también los de la ventana grande)
             if proc == nil { arrancarPuente() }
             let p = pendientes
             pendientes = []
             p.forEach { alMonito($0) }
             medicion?.listo()
+            aparecerAlArrancar()                          // ya pintada: el nido aparece (sin un cuadro vacío antes)
             if !op.guion.isEmpty { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.correrGuion() } }
         case "guion_log":
             guard !op.guion.isEmpty else { return }               // solo pruebas (--guion)
@@ -605,11 +658,25 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
             // la burbuja: Esc, un clic en su nido vacío o su reloj de guardia: el monito regresa ya
             if let a = aterrizar { a(.socio) } else { js("WSMManos.volver(true)") }
         case "guion_gesto":
-            // solo pruebas (--guion): lo que harías tú (⌥ Espacio, un clic en el Compañero, el menú, cerrar la ventana),
+            // solo pruebas (--guion): lo que harías tú (⌥ Espacio, ⌥ ⌘, un clic en el Compañero, el menú, cerrar la ventana),
             // por el MISMO camino que la tecla y el ratón de verdad, sin tocar los de nadie
             guard !op.guion.isEmpty else { return }
             switch (d["gesto"] as? String) ?? "" {
             case "atajo": voz?.atajoBaja(); voz?.atajoSube()
+            case "voz_esc": voz?.noMandar()              // V5: el Esc de «Mandando…» (en pruebas no se toma el Esc de nadie)
+            case "voz_mantener", "nido_mantener":
+                // V5: mantener ⌥ ⌘ (o el clic en el nido) `s` segundos y soltar, por el mismo camino que las teclas y
+                // el ratón de verdad (con --voz-archivo, en vez del micrófono)
+                let s = min(max((d["s"] as? NSNumber)?.doubleValue ?? 2, 0), 30)
+                let nido = (d["gesto"] as? String) == "nido_mantener"
+                if nido { voz?.nidoBaja() } else { voz?.teclasDeGuion("abajo") }
+                DispatchQueue.main.asyncAfter(deadline: .now() + s) { [weak self] in
+                    MainActor.assumeIsolated {
+                        guard let self = self else { return }
+                        if !nido { self.voz?.teclasDeGuion("arriba") } else if self.voz?.nidoSube() != true { self.clicEnNido() }
+                    }
+                }
+            case "voz_otra_tecla": voz?.teclasDeGuion("otra")   // ⌥ ⌘ y otra tecla (un atajo de otra app): no se manda
             case "clic": clicEnNido()
             case "menu": menuGuarda = abierto; menuLlamar()
             case "cerrar": gesto(.cerrarVentana)
@@ -640,14 +707,20 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
             // contrato con el puente: la foto del momento (app y bundle siempre; ventana, selección y URL con
             // Accesibilidad). Si la burbuja ya trae «contexto» (o lo quitó el socio: sin_contexto), se respeta.
             entregas?.observar(d)
+            // A2 · lo que el socio ESCRIBIÓ en este turno (sale de su burbuja): el portero lo compara con lo que el agente
+            // quiera tocar («¿venía en tu mensaje?»). Nunca viene del agente.
+            if let a = d["agente"] as? String, let t = d["texto"] as? String { ultimoMensaje = (a, t, Date()) }
             let m = Contrato.mandar(d, foto: fotoBarra?.foto.paraMandar(),
                                     edad: fotoBarra.map { Date().timeIntervalSince($0.cuando) } ?? -1, decir: decirEnfrente)
             mandarAlPuente(m)
         case "barra":
             let abierta = (d["abierta"] as? Bool) ?? false
+            // C3: escondida, la página no la vuelve a poner sola (la traen ⌥ Espacio, «Llamar» o el hub)
+            if abierta, bolitaOculta { js("WSM.barra(false)"); return }
             barraAbierta = abierta
             if abierta {
                 if fotoBarra == nil || Date().timeIntervalSince(fotoBarra!.cuando) > 2 { tomarFoto() }
+                voz?.alAbrirBarra()                       // sin Accesibilidad, ⌥ ⌘ no funciona: se dice una vez
                 if actuar?.prendido == true { jsManos("WSMActuar.interruptor()") }      // el interruptor, del agente elegido
                 if !sinTomarTeclado {
                     panel.makeKeyAndOrderFront(nil)
@@ -657,6 +730,23 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
                 soltarTeclado()
             }
             medicion?.marca(abierta ? "barra abierta" : "barra cerrada")
+        case "borrador":
+            // C4 · lo que llevas escrito: lo guarda la app y se lo da a la otra página. Es local: nunca va al puente
+            borrador(d, deLaVentana: entregas?.origen != nil)
+        case "pide":
+            // 30-nov · lo que te pide algo con su chat cerrado (una pregunta, una propuesta de encargo): su ficha junto al
+            // nido, UNA vez (con el chat abierto en ese agente, la burbuja la quita: no sale dos veces). `ya`: la viste en
+            // el chat que cerraste, llega doblada. Nunca va al puente.
+            let a = (d["agente"] as? String) ?? "", hay = (d["hay"] as? Bool) == true, ya = (d["ya"] as? Bool) == true
+            guard !a.isEmpty else { return }
+            switch (d["que"] as? String) ?? "" {
+            case "pregunta": bandeja?.pregunta(agente: a, hay: hay, ya: ya)
+            case "propuesta": entregas?.propuestaEnFicha((d["id"] as? String) ?? "", hay: hay, ya: ya)
+            default: break
+            }
+        case "toques":
+            // 30-nov · los toques que no has visto (la burbuja los cuenta): al puntito de la barra de menú
+            bandeja?.toques = max(0, min(99, (d["n"] as? NSNumber)?.intValue ?? 0))
         case _ where k.hasPrefix("ficha_"):
             // la burbuja (el chat grande) pide un botón de una ficha: solo vale con un clic de una persona hace un instante
             // (junto5: si lo pide la ventana del chat grande, vale el clic de una persona EN esa ventana)
@@ -665,6 +755,8 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
             voz?.deLaBurbuja(d)                           // la voz no va al puente: la atiende la app (Voz.swift)
         case _ where k.hasPrefix("actuar_"):
             actuar?.deLaBurbuja(d)                        // lo de actuar no va al puente: lo atiende la app
+        case _ where k.hasPrefix("recorrido_"):
+            manos?.guia.deLaBurbuja(d)                    // 29-nov · el globo del recorrido: en qué paso va (Recorrido.swift)
         default:
             if entregas?.atender(k, d) == true { return }     // E1: lo que hace la app (Vista rápida, copiar, arrastrar…)
             mandarAlPuente(d)
@@ -715,7 +807,7 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
         medicion?.marca("soltar: reordenada")
     }
 
-    /// ⌥ Espacio (un toque; mantenerlo es hablar: Voz.atajoBaja). Abierto, lo guarda todo; guardado, lo trae igual.
+    /// ⌥ Espacio (un toque; mantenerlo es lo mismo: Voz.atajoBaja). Abierto, lo guarda todo; guardado, lo trae igual.
     func alternarBarra() {
         if actuar?.enVuelo == true { actuar.panico("⌥ Espacio"); return }      // solo mientras algo se está HACIENDO
         if !abierto { _ = bandeja?.clicEnMonito() }                             // al llamarlo: lo pendiente, a la vista
@@ -730,7 +822,9 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
     /// «×», cerrar la ventana, «⤢» y «⤡ Chico». Qué toca lo decide Compa.paso; ningún camino decide por su cuenta.
     func gesto(_ g: Compa.Gesto, ver: [String]? = nil) {
         let grande = entregas?.grandeVisible == true
-        switch Compa.paso(g, grandeVisible: grande, barraAbierta: barraAbierta, modo: entregas?.modoGrande ?? "chico") {
+        let paso = Compa.paso(g, grandeVisible: grande, barraAbierta: barraAbierta, modo: entregas?.modoGrande ?? "chico")
+        if case .abrir = paso { traerBolita(por: "\(g)") }      // C3: escondida, lo que la abre también la trae
+        switch paso {
         case .guardar:
             guardarTodo(por: g)
         case .abrir("grande"):
@@ -745,8 +839,8 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
     }
 
     /// GUARDAR: se esconde TODO lo del Compañero (su ventana grande, su burbuja con su barra, su toque y sus fichas, que
-    /// se doblan en su número) y queda solo él en su nido. Se anota cómo estaba para traerlo igual. Lo único que se
-    /// queda es lo que te PIDE algo (un permiso, una pregunta): tu agente está esperándote.
+    /// se doblan en su número) y queda solo él en su nido. Se anota cómo estaba para traerlo igual. Nada se queda
+    /// abierto: lo que te PIDE algo (una pregunta, una propuesta) pasa a su ficha, doblada (30-nov).
     func guardarTodo(por g: Compa.Gesto) {
         let grande = entregas?.grandeVisible == true
         let modo = Compa.modoAlGuardar(grandeVisible: grande, barraAbierta: barraAbierta, modo: entregas?.modoGrande ?? "chico")
@@ -759,6 +853,7 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
 
     /// ⌥ Espacio o un clic: lo que tienes enfrente ANTES de enseñar la barra (su chip), y luego la barra.
     func abrirBarra() {
+        traerBolita(por: "abrir la barra")               // C3 (si estaba escondida; antes de cualquier foto)
         tomarFoto()
         if !sinTomarTeclado {
             panel.makeKeyAndOrderFront(nil)
@@ -874,6 +969,122 @@ final class Monito: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
     }
 }
 
+// MARK: - C3 · la bolita visible u oculta (visible.json)
+/// Lo escriben `abrir.py mostrar|ocultar` y el botón del hub; la app lo lee al arrancar, lo vigila cada segundo y lo
+/// aplica, y lo escribe ella cuando ⌥ Espacio (o «Llamar» del menú) la vuelve a mostrar. Escondida NO es «guardada»
+/// (que deja el nido a la vista): no hay monito en pantalla, ni barra, ni ventana grande, ni fichas; la carita de la
+/// barra de menú sigue (con su puntito si algo te espera); tampoco quedan la pizarra ni las marcas de un recorrido, y
+/// escondida ni `recorrido` ni `pizarra` dibujan. Mostrar solo vuelve a poner el panel: nada de captura de
+/// pantalla ni de Accesibilidad (eso sigue siendo de abrir la barra, con tus permisos de siempre).
+extension Monito {
+    var rutaVisible: String { (carpetaEstado as NSString).appendingPathComponent(BolitaVisible.archivo) }
+
+    /// Al arrancar: lo que diga el archivo y, desde ahí, cada segundo (con el mismo reloj, lo dibujado se calla si empezó
+    /// una llamada).
+    func vigilarVisible() {
+        mirarVisible()
+        relojVisible?.invalidate()
+        relojVisible = Timer.scheduledTimer(withTimeInterval: BolitaVisible.cada, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.mirarVisible()
+                self?.callarLoDibujado()
+            }
+        }
+    }
+
+    /// Si una llamada (o compartir la pantalla) empieza cuando ya hay algo dibujado (la pizarra, las marcas de un
+    /// recorrido), se quita en ese momento, como si hubiera empezado antes (al pedirlo ya se revisa). Solo le pregunta
+    /// al sistema si hay algo que quitar.
+    func callarLoDibujado() {
+        let recorrido = PantallaManos.prendida && manos?.guia.enCurso == true      // (sin la pantalla no hay recorridos)
+        guard let m = manos, recorrido || m.pizarra.ocupada, let s = silencio() else { return }
+        if recorrido { m.guia.quitar(s == .llamada ? .llamada : .compartiendo) }
+        let por = s == .llamada ? "entró a una llamada" : "empezó a compartir su pantalla"
+        m.pizarra.quitar(por: "El socio \(por): quité la pizarra para que no salga en lo que comparte. Explícalo como texto en el chat.")
+        anotar("callé lo dibujado (\(s.rawValue))")
+    }
+
+    /// ¿Estás en una llamada o compartiendo tu pantalla? Entonces Compañero calla: la pizarra no sale y la que está se
+    /// quita (con o sin las manos de pantalla: ya no depende de la capa). Solo le PREGUNTA al sistema si tu micrófono o
+    /// alguna cámara están en uso (SilencioApp: no los abre ni pide permisos); el micrófono de la voz no cuenta.
+    func silencio() -> MotivoSilencio? {
+        SilencioApp.motivo(nuestroMicro: voz.map { $0.fase != .reposo } ?? false)
+    }
+
+    /// Lo que cambió en visible.json desde la última vez (y que no escribió esta app), se aplica.
+    func mirarVisible() {
+        let leido = BolitaVisible.leer(FileManager.default.contents(atPath: rutaVisible))
+        guard let v = BolitaVisible.aplicar(leido, ultima: marcaVisible) else { return }
+        marcaVisible = leido
+        if v { mostrarBolita(por: "visible.json") } else { esconderBolita(por: "visible.json") }
+    }
+
+    /// La bolita fuera de la pantalla: primero se guarda todo (como Esc: la barra, la ventana grande, las fichas
+    /// dobladas) y luego se va el monito. Lo que estuviera oyendo se apaga sin mandar.
+    func esconderBolita(por quien: String) {
+        guard !bolitaOculta else { return }
+        voz?.cancelar()
+        guardarTodo(por: .esc)
+        // lo que dibujó en tu pantalla también se va: las marcas de un recorrido (termina limpio y se le dice al agente)
+        // y la pizarra (se puede retomar)
+        manos?.guia.quitar(.escondido)
+        manos?.pizarra.quitar(por: "El socio escondió al Compañero: quité la pizarra. Si hace falta, explícalo como texto en el chat.")
+        bolitaOculta = true
+        bandeja?.escondida = true
+        // se va hacia su nido (Movimiento.sale) y luego fuera de la pantalla; si la traen mientras se va, se queda
+        Movimiento.salir(panel, hacia: nidoActual) { [weak self] in self?.panel.orderOut(nil) }
+        js(Monito.avisoEscondido(true))                  // 1-dic: lo que te toque mientras, espera a que lo muestres
+        anotar("escondida (\(quien))")
+    }
+
+    /// La bolita, otra vez en su nido (guardada, como la dejaste). SOLO el panel: ni foto de lo que tienes enfrente, ni
+    /// Accesibilidad, ni Grabación de pantalla (lo cuida una prueba).
+    func mostrarBolita(por quien: String) {
+        guard bolitaOculta else { return }
+        bolitaOculta = false
+        // vuelve desde su nido; su página estuvo oculta: un par de cuadros para pintarse antes de verse (sin parpadeo)
+        Movimiento.entrar(panel, desde: nidoActual, espera: 0.05) { panel.orderFrontRegardless() }
+        bandeja?.escondida = false
+        js(Monito.avisoEscondido(false))                 // 1-dic: su globito (un encargo que terminó) se ve y corre su tiempo
+        mirarRaton()
+        anotar("a la vista (\(quien))")
+    }
+
+    /// 1-dic · a la burbuja: el Compañero se escondió (true) o se volvió a ver (false) (WSMEntregas.escondido).
+    static func avisoEscondido(_ si: Bool) -> String {
+        "typeof WSMEntregas!=='undefined'&&WSMEntregas.escondido&&WSMEntregas.escondido(\(si ? "true" : "false"))"
+    }
+
+    /// ⌥ Espacio o «Llamar» del menú con la bolita escondida: se vuelve a ver y queda escrito (el hub dice «visible»).
+    func traerBolita(por quien: String) {
+        guard bolitaOculta else { return }
+        mostrarBolita(por: quien)
+        if let m = BolitaVisible.escribir(true, carpeta: carpetaEstado) { marcaVisible = m }
+        else { anotar("no pude escribir visible.json") }
+    }
+}
+
+// MARK: - C4 · los borradores (borradores.json): de una página a la otra, y entre aperturas
+extension Monito {
+    var rutaBorradores: String { (carpetaEstado as NSString).appendingPathComponent(Borradores.archivo) }
+
+    func cargarBorradores() {
+        borradores = Borradores.leer(FileManager.default.contents(atPath: rutaBorradores))
+    }
+
+    /// Lo que escribió una página (op «borrador»): si es más nuevo, se guarda y va a la OTRA página. Es local: nunca va
+    /// al puente. `deLaVentana`: lo escribió la ventana grande (si no, la burbuja).
+    func borrador(_ d: [String: Any], deLaVentana: Bool) {
+        guard let b = Borradores.de(d), Borradores.poner(b, en: &borradores) else { return }
+        if !DeUnGolpe.escribir(Borradores.datos(borradores), en: rutaBorradores) { anotar("no pude guardar los borradores") }
+        let k = Borradores.js(b)
+        if deLaVentana { js(k) } else { entregas?.ventana?.js(k) }
+    }
+
+    /// Todos, para una página que acaba de cargar (la burbuja o la ventana grande).
+    var borradoresJS: String? { Borradores.js(borradores) }
+}
+
 // MARK: - arrastrarlo (nativo)
 /// Las pantallas, leídas una vez: sus marcos, su parte visible, sus números y el alto de la principal (para pasar del
 /// ratón de CoreGraphics, arriba-izquierda, a AppKit).
@@ -944,12 +1155,15 @@ extension Monito {
             toque = (global(e), marco.origin, false)
             NSCursor.closedHand.set()
             medicion?.arrastre?.marca("toque")
+            voz?.nidoBaja()                               // V5: mantenerlo es hablar (un clic y un arrastre, lo de siempre)
             return true
         case .leftMouseDragged:
             guard var t = toque else { return false }
             let g = global(e)
             if !t.arrastra {
                 guard Agarre.esArrastre(desde: t.raton0, ahora: g) else { return true }
+                // V5: si ya le estás hablando (y te oyó), el monito se queda quieto; si aún no oyó nada, era agarrarlo
+                if voz?.nidoArrastra() == false { return true }
                 t.arrastra = true
                 toque = t
                 empezarArrastre()
@@ -960,7 +1174,9 @@ extension Monito {
             guard let t = toque else { return false }
             toque = nil
             manoAbierta = false
-            if t.arrastra { soltarArrastre() } else { clicEnNido() }
+            if voz?.nidoSube() == true {
+                // V5: era hablar: al soltar se lo manda (Voz), no es un clic
+            } else if t.arrastra { soltarArrastre() } else { clicEnNido() }
             mirarRaton()
             return true
         default:
@@ -1163,7 +1379,10 @@ extension Monito {
         let e = fotoBarra.flatMap { $0.enfrente } ?? ultimaVentana ?? manos.tomarEnfrente()
         ultimaVentana = e
         manos.turno(e)
-        actuar?.abrirTurno(id, agente: agente, foto: fotoBarra?.foto)
+        // (el mensaje vale para el turno que abre enseguida, de ese agente; después ya no)
+        let dicho = ultimoMensaje.flatMap { $0.agente == agente && Date().timeIntervalSince($0.cuando) < 30 ? $0.texto : nil }
+        ultimoMensaje = nil
+        actuar?.abrirTurno(id, agente: agente, foto: fotoBarra?.foto, mensaje: dicho)
         let info: [String: Any] = ["version": 1, "id": id, "agente": agente, "pid": Int(getpid())]
         if let d = try? JSONSerialization.data(withJSONObject: info, options: [.sortedKeys]) {
             let tmp = rutaTurno + ".\(getpid()).tmp"
@@ -1190,10 +1409,14 @@ extension Monito {
 // MARK: - las manos (F1): ver y señalar
 extension Monito {
     func armarManos() {
+        #if PANTALLA_MANOS
+        // la capa de señalar y de los recorridos: solo con las manos de pantalla (sin ellas no se dibuja nada encima)
         let base = URL(fileURLWithPath: op.html).deletingLastPathComponent()
-        capa = Capa(html: base.appendingPathComponent("senalar.html"))
-        if !op.foto.isEmpty { capa.fotos = op.foto }
-        if op.fantasma { capa.alfa = 0.02 }
+        let c = Capa(html: base.appendingPathComponent("senalar.html"))
+        if !op.foto.isEmpty { c.fotos = op.foto }
+        if op.fantasma { c.alfa = 0.02 }
+        capa = c
+        #endif
         manos = Manos(monito: self, carpeta: carpetaEstado)
         // las reglas del portero como datos (Fable v2 §5.6): escritorio/reglas/portero.json de esta copia; sin el archivo,
         // solo lo rojo fijo del código y nada amarillo (falla cerrado)
@@ -1201,7 +1424,18 @@ extension Monito {
         Reglas.usar(reglas)
         manos.anotar(["reglas": reglas.cargadas ? "cargadas" : "solo el núcleo (sin el archivo)", "vetados": reglas.vetados.count])
         bandeja = BandejaApp(monito: self)
-        actuar = Actuar(monito: self, carpeta: carpetaEstado, etapa: op.actuar)
+        // A2 · la mano de tocar: apagada de fábrica. MF-6: solo existe con el cerco (`--tocar` en la línea de comando de ESTE
+        // arranque, en una copia de desarrollo). MF-5: en ensayo el portero juzga como de verdad (A1) y nada se hace.
+        actuar = Actuar(monito: self, carpeta: carpetaEstado, etapa: op.mano == .ensayo ? "" : op.actuar)
+        actuar.portero.manoDeTocar = op.mano != .apagada
+        actuar.soloEnsayo = op.mano == .ensayo
+        if op.mano != .apagada || op.manoPorQueNo != nil {
+            // una línea en la bitácora al arrancar: si existe (y cómo), o por qué no, si alguien la pidió
+            actuar.portero.registro.append(["cuando": ISO8601DateFormatter().string(from: Date()), "tipo": "mano_de_tocar",
+                                            "resultado": op.mano.rawValue, "por_que_no": op.manoPorQueNo ?? ""])
+            actuar.volcar()
+            anotar("mano de tocar: \(op.mano.rawValue)" + (op.manoPorQueNo.map { " · " + $0 } ?? ""))
+        }
         bandeja.ajustes = actuar.ajustesBandeja
         bandeja.corriendo = { [weak self] in self?.actuar?.enVuelo == true }
         bandeja.alParar = { [weak self] in self?.actuar?.panico("el botón Parar") }
@@ -1216,11 +1450,16 @@ extension Monito {
         manos.permisos.pintar = { [weak self] s in self?.jsManos(s) }
         manos.permisos.ocupado = { [weak self] in
             guard let self = self else { return true }
-            return self.turno != nil || self.capa.ocupada || self.aterrizar != nil
+            return self.turno != nil || self.capa?.ocupada == true || self.aterrizar != nil
         }
+        #if PANTALLA_MANOS
         // si la firma cambió y un permiso que tenía ya no está: su renglón muerto se borra y sale UNA tarjeta al abrir
         // (no a medio trabajo); la primera vez, nada (se pide cuando haga falta)
         manos.permisos.alArrancar()
+        #else
+        // sin las manos de pantalla no se pide ni se arregla ningún permiso de la pantalla: ninguna tarjeta al arrancar
+        manos.anotar(["firma": EstaApp.firmaEnSimple, "version": Contrato.version, "pantalla": "apagada"])
+        #endif
         try? FileManager.default.createDirectory(atPath: carpetaEstado, withIntermediateDirectories: true, attributes: nil)
         try? String(getpid()).write(toFile: (carpetaEstado as NSString).appendingPathComponent("app.pid"), atomically: true, encoding: .utf8)
         unlink(rutaTurno)                                          // uno de antes no vale
@@ -1246,7 +1485,7 @@ extension Monito {
                 FileHandle.standardError.write("No pude abrir el puerto local de las manos: ver y señalar no estarán.\n".data(using: .utf8)!)
                 return
             }
-            s.anotar(en: self.carpetaEstado, actuar: self.actuar.etapa, agentes: self.actuar.agentesQuePueden)
+            s.anotar(en: self.carpetaEstado, actuar: self.actuar.etapa, agentes: self.actuar.agentesQuePueden, tocar: self.actuar.portero.manoDeTocar)
         }
         servidor = s
     }
@@ -1337,12 +1576,20 @@ extension Monito {
         } else { manosPendientes.append(s) }
     }
 
+    /// A2 · lo que pinta el chat ABIERTO, chico o grande (la píldora «Callado | Míralo» y si el agente puede hacer cosas):
+    /// a la burbuja y, si existe, a la ventana del chat grande. Al guardarlo se va con todo lo demás (vive en su barra).
+    func jsAbierto(_ s: String) {
+        jsManos(s)
+        entregas?.ventana?.js(s)
+    }
+
     /// La foto del momento, para el siguiente «mandar», y la ventana que tienes enfrente (por número). La app y el
     /// bundle, ya; lo de Accesibilidad, en cuanto se pinta la barra.
     func tomarFoto() {
         guard let m = manos, let app = m.alFrente() else { return }
         let e = m.tomarEnfrente()
         fotoBarra = (FotoDelMomento(app: app.localizedName ?? app.bundleIdentifier ?? "una app", bundle: app.bundleIdentifier ?? ""), e, Date())
+        #if PANTALLA_MANOS
         guard Permiso.accesibilidad.concedido else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self = self, let m = self.manos else { return }
@@ -1355,6 +1602,9 @@ extension Monito {
                 self.avisarFoto()
             }
         }
+        #endif
+        // (sin las manos de pantalla, la foto es solo el nombre de la app de enfrente: no pide permisos; ni su ventana,
+        // ni lo seleccionado, ni la página)
     }
 
     /// A la burbuja: lo que tienes enfrente (con la ventana, ya leída), si lo dejas viajar.
@@ -1417,7 +1667,7 @@ extension Monito {
         }
         aterrizar = { [weak self] f in
             motivo = f
-            self?.capa.cortar()                        // si la capa lo tenía, su fin llega abajo; si no, aquí
+            self?.capa?.cortar()                       // si la capa lo tenía, su fin llega abajo; si no, aquí
             terminar(f, true)
         }
         guardia?.invalidate()
@@ -1442,7 +1692,8 @@ extension Monito {
                 }
             }
             guard !hecho else { return }                   // lo pararon antes de despegar
-            self.capa.recorrer(objetivos, quien: (c, f), nido: nido, ms: ms) { terminado in
+            guard let capa = self.capa else { terminar(.cortado, true); return }      // (sin las manos de pantalla)
+            capa.recorrer(objetivos, quien: (c, f), nido: nido, ms: ms) { terminado in
                 terminar(motivo ?? (terminado ? .regreso : .cortado), !(terminado && regresa))
             }
         }

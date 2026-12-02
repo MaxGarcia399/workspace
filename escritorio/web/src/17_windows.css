@@ -1,0 +1,48 @@
+/* ===== Windows (F1): lo que la página pinta distinto con la cáscara de Windows (29_windows.js; <html class="wsm-win">) =====
+   · Lo que en Windows todavía no está se esconde (sin botones muertos): Vista rápida, «Mandar a…» y el «Arrástralo…»
+     de una entrega. «Abrir» sí; y desde F2, «⋯» (copiar el archivo, enseñarlo en el Explorador) y ⤢ (la ventana grande:
+     su propia ventana, con el marco de Windows, que abre la cáscara: escritorio/win/grande_win.py).
+   · Las fichas junto al nido: al lado del nido (o de la burbuja, si está abierta), hacia el centro de la pantalla, con su
+     piso a la altura del monito; arriba de la abierta, sus cabecitas. La ventana fuera de lo pintado no existe (la
+     cáscara la recorta con el redondeo de cada pieza): por eso aquí la ficha lleva el MISMO redondeo en sus cuatro
+     esquinas y sin pico (lo que sobresale se recortaría). Se anima solo con opacidad y transform. ===== */
+.wsm-win .wsm-ent .solo-mac,.wsm-win .wsm-ent-pista{display:none!important}
+/* F2 · la ventana grande se toma de la barra de título de Windows: su encabezado no promete que se arrastra */
+html.wsm-win.wsm-ventana .wsm-grande .gcab .asa{cursor:default}
+/* la letra de Windows (la de la Mac, SF Pro Rounded, aquí no está): Segoe UI Variable, la de Windows 11 */
+html.wsm-win{--sans:"Segoe UI Variable Text","Segoe UI Variable","Segoe UI",system-ui,sans-serif}
+/* al mudarse de lado, las fichas también se esconden (vuelven del lado nuevo, con el nido) */
+.wsm.mudando>.wsmw-fichas{visibility:hidden}
+.wsmw-fichas{position:absolute;right:calc(100% + 10px);bottom:6px;z-index:8;display:flex;flex-direction:column;align-items:flex-end;
+  gap:8px;pointer-events:none}
+.wsmw-fichas>*{pointer-events:auto}
+.wsm.izq .wsmw-fichas{right:auto;left:calc(100% + 10px);align-items:flex-start}
+.wsm.arriba .wsmw-fichas{bottom:auto;top:6px;flex-direction:column-reverse}
+.wsmw-ficha{display:flex}
+.wsm-win .wsmw-fichas .wsf.globo{border-radius:16px}
+.wsm-win .wsmw-fichas .wsf.globo::after{display:none}
+.wsmw-fichas .wsf{box-shadow:0 0 0 .5px rgba(0,0,0,.45),0 2px 6px rgba(0,0,0,.26)}
+/* «2 de 5», chiquito, en el renglón de su agente */
+.wsmw-pos{flex:none;margin-left:auto;margin-right:8px;font-size:11.5px;font-weight:600;color:#cfcde0}
+/* F2 · la casilla de una ficha (encargar con un motor que no se acota): marcarla no decide nada; si falta, se resalta */
+.wsf .wsf-casilla{display:flex;align-items:center;gap:8px;width:100%;margin:2px 0 6px;padding:6px 8px;border:0;border-radius:9px;
+  background:#ffffff0d;color:#ecebf3;font:500 12px/1.3 var(--sans);text-align:left;cursor:pointer}
+.wsf .wsf-casilla::before{content:'';flex:none;width:14px;height:14px;border-radius:4px;box-shadow:inset 0 0 0 1.5px #ffffff59}
+.wsf .wsf-casilla.on::before{background:var(--c,#8b5cf6);box-shadow:inset 0 0 0 1.5px var(--c,#8b5cf6)}
+.wsf .wsf-casilla.resaltar{box-shadow:inset 0 0 0 1.5px #ffcf7a}
+/* el armado (0.6 s): los botones se ven, todavía sin responder */
+.wsf.armando .wsf-bt button,.wsf.armando .wsf-otros button{opacity:.5;pointer-events:none}
+.wsf .wsf-bt button,.wsf .wsf-otros button{transition:opacity .25s ease-out}
+/* sus cabecitas: en columna, la abierta marcada; un clic la abre; «+N», las demás */
+/* (la primera, la que lleva más rato esperando, junto a la ficha y al nido: abajo de la columna, o arriba si el nido está arriba) */
+.wsmw-cabs{display:flex;flex-direction:column-reverse;align-items:center;gap:6px}
+.wsm.arriba .wsmw-cabs{flex-direction:column}
+.wsm .wsmw-cab{position:relative;width:34px;height:34px;border-radius:17px;display:grid;place-items:center;overflow:hidden;
+  background:color-mix(in srgb,var(--c,#8b5cf6) 26%,#1c1d25);border:0;box-shadow:inset 0 0 0 1px #ffffff24;cursor:pointer}
+.wsm .wsmw-cab.on{box-shadow:inset 0 0 0 2px var(--c,#8b5cf6)}
+.wsmw-cab .mono{transform:translateY(2px)}
+.wsmw-cab .rg{position:absolute;right:4px;bottom:4px;width:7px;height:7px;border-radius:50%;background:#9db4ff;box-shadow:0 0 0 1.5px #1c1d25}
+.wsmw-cab .rg.cambia{background:#ffcf7a}.wsmw-cab .rg.delicado{background:#ff8f86}.wsmw-cab .rg.termino{background:#9fe3b0}
+.wsm .wsmw-mas{width:34px;height:24px;border-radius:12px;border:0;background:#26272f;color:#ecebf3;font:600 12px/24px var(--sans);
+  text-align:center;cursor:pointer}
+@media (prefers-reduced-motion:reduce){.wsf .wsf-bt button,.wsf .wsf-otros button{transition:none}}

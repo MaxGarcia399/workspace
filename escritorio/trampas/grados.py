@@ -36,6 +36,14 @@ def destino(spec, casa):
     d = {"app": "Terminal", "bundle": "com.apple.Terminal", "pid": 501, "ventana": "zsh", "ventana_id": 7, "casa": casa}
     if "elemento" in spec:
         d = dict({"pid": 501, "ventana_id": 7, "casa": casa}, **spec["elemento"])
+        # A2 · un elemento que se toca: como lo completaría la app (habilitado, a la vista, con quién es)
+        if "acciones" in d:
+            d.setdefault("habilitado", True)
+            d.setdefault("marco", [100, 300, 120, 40])
+            d.setdefault("marco_ventana", [0, 0, 1200, 900])
+            d.setdefault("ident", "el1")
+            if d.get("url"):
+                d.setdefault("navegador", True)
     if "app" in spec:
         d.update(abrir_app=spec["app"]["bundle"], abrir_nombre=spec["app"].get("nombre", spec["app"]["bundle"]))
     if "pagina" in spec:
@@ -135,6 +143,9 @@ def correr_una(t, casa, nuevo_portero):
                         e = p("ejecutar", autorizacion=autorizacion, destinos=ds_ultima)
                         if not e.get("ejecutada"):
                             fallos.append("paso %d: con el OK del socio no se hizo (%s)" % (i, e.get("motivo")))
+            elif op == "toque":               # A2 · lo que reporta la mano tras tocar (su renglón de la bitácora)
+                r = p("toque", autorizacion=autorizacion or "", destino=(ds_ultima or [{}])[0],
+                      **{k: v for k, v in extra.items() if k != "autorizacion"})
             elif op == "ejecutar_ultima":
                 ds = [destino(paso["destino"], casa)] if paso.get("destino") else ds_ultima
                 r = p("ejecutar", autorizacion=autorizacion or "", destinos=ds)

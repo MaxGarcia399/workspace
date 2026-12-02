@@ -35,7 +35,9 @@ from olock import file_lock
 NAV = "navegador"
 #: La pestaña del monito de escritorio (otra rama): nunca va en la tira, y no se puede abrir como sesión.
 ESC = "escritorio"
-RESERVADAS = (NAV, ESC)
+#: C0 (plan Compañero v2): la conversación de trabajo del Compañero, tampoco (ni en la tira, ni como sesión).
+ESC_TRABAJO = "escritorio-trabajo"
+RESERVADAS = (NAV, ESC, ESC_TRABAJO)
 #: Cuántas pestañas a la vez por agente, ⌂ incluida: abrir la siguiente cierra sola la que llevas más tiempo sin ver.
 TOPE = 8
 #: Cuántas cerradas se recuerdan para «deshacer».

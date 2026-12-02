@@ -258,6 +258,107 @@ func m3() {
     verdad(!ClicFicha.gastar(&d, en: CGRect(x: 0, y: 0, width: 50, height: 30), ahora: t) && d != nil, "si no valió, no se gasta (era para otro botón)")
 }
 
+/// Una carpeta nueva para escribir (la de la prueba de Python, si la da: así Python lee lo que escribe Swift).
+func carpetaDePrueba(_ nombre: String) -> String {
+    let base = ProcessInfo.processInfo.environment["PRUEBA_ESTADO"] ?? NSTemporaryDirectory()
+    let c = (base as NSString).appendingPathComponent(nombre)
+    try? FileManager.default.removeItem(atPath: c)
+    try? FileManager.default.createDirectory(atPath: c, withIntermediateDirectories: true, attributes: nil)
+    return c
+}
+
+func permisos(_ ruta: String) -> Int {
+    ((try? FileManager.default.attributesOfItem(atPath: ruta))?[.posixPermissions] as? NSNumber)?.intValue ?? -1
+}
+
+/// C3 · visible.json: lo que escribe el hub se aplica una vez; lo que escribe la app no se le vuelve a aplicar.
+func visible() {
+    let j = { (s: String) in s.data(using: .utf8) }
+    igual(BolitaVisible.leer(j(#"{"cambio": "2026-11-28T12:00:00-06:00", "visible": false}"#)),
+          BolitaVisible.Marca(visible: false, cambio: "2026-11-28T12:00:00-06:00"), "lo que escribe visible.py")
+    igual(BolitaVisible.leer(j(#"{"visible": true}"#))?.visible, true, "sin «cambio», también")
+    verdad(BolitaVisible.leer(j(#"{"visible": 1}"#)) == nil, "un 1 no es true (como visible.py)")
+    verdad(BolitaVisible.leer(j(#"{"visible": "false"}"#)) == nil, "un texto tampoco")
+    verdad(BolitaVisible.leer(j("[true]")) == nil && BolitaVisible.leer(j("{")) == nil && BolitaVisible.leer(nil) == nil, "lo roto, nada")
+
+    let a = BolitaVisible.Marca(visible: false, cambio: "t1"), b = BolitaVisible.Marca(visible: true, cambio: "t2")
+    igual(BolitaVisible.aplicar(a, ultima: nil), false, "al arrancar: lo que diga el archivo")
+    verdad(BolitaVisible.aplicar(a, ultima: a) == nil, "lo mismo de antes: nada (cada segundo no vuelve a esconderla)")
+    igual(BolitaVisible.aplicar(b, ultima: a), true, "el hub la mostró")
+    igual(BolitaVisible.aplicar(BolitaVisible.Marca(visible: false, cambio: "t3"), ultima: b), false, "y la volvió a esconder")
+    verdad(BolitaVisible.aplicar(nil, ultima: a) == nil, "sin archivo (o roto): se queda como está")
+
+    let iso = BolitaVisible.ahora(Date(timeIntervalSince1970: 1_795_888_496), zona: TimeZone(secondsFromGMT: -6 * 3600)!)
+    igual(iso, "2026-11-28T11:54:56-06:00", "la hora como la escribe Python, con su zona")
+
+    let c = carpetaDePrueba("visible")
+    let m = BolitaVisible.escribir(false, carpeta: c, cambio: "2026-11-28T11:54:56-06:00")
+    igual(m, BolitaVisible.Marca(visible: false, cambio: "2026-11-28T11:54:56-06:00"), "escrita")
+    let ruta = (c as NSString).appendingPathComponent(BolitaVisible.archivo)
+    igual(BolitaVisible.leer(FileManager.default.contents(atPath: ruta)), m, "y se lee igual")
+    igual(permisos(ruta), 0o600, "solo tú la lees (0600)")
+    _ = BolitaVisible.escribir(true, carpeta: c)
+    igual(BolitaVisible.leer(FileManager.default.contents(atPath: ruta))?.visible, true, "gana la última escritura")
+    igual((try? FileManager.default.contentsOfDirectory(atPath: c)) ?? [], [BolitaVisible.archivo], "ningún temporal se queda")
+    let o = (try? JSONSerialization.jsonObject(with: FileManager.default.contents(atPath: ruta) ?? Data())) as? [String: Any]
+    igual(Set((o ?? [:]).keys), Set(["cambio", "visible"]), "el contrato, nada más")
+    verdad(BolitaVisible.escribir(true, carpeta: "/dev/null/no") == nil, "si no se puede, lo dice (no truena)")
+}
+
+
+/// C4 · borradores: llave (agente, canal, conv), gana la versión más nueva, sin adjuntos, 0600.
+func borradores() {
+    let d1: [String: Any] = ["op": "borrador", "agente": "luna", "canal": "escritorio", "conv": "c1", "texto": "hola", "v": 100,
+                             "adjuntos": ["/x/secreto.pdf"]]
+    let b1 = Borradores.de(d1)
+    igual(b1, Borradores.Uno(agente: "luna", canal: "escritorio", conv: "c1", texto: "hola", v: 100), "lo que manda la página")
+    verdad(!(b1?.json.keys.contains("adjuntos") ?? true) && !(b1?.json.keys.contains("op") ?? true), "sin adjuntos: solo el texto")
+    verdad(Borradores.de(["agente": "", "texto": "x", "v": 1]) == nil, "sin agente, nada")
+    verdad(Borradores.de(["agente": "luna", "texto": "x"]) == nil, "sin versión, nada")
+    verdad(Borradores.de(["agente": "luna", "texto": 5, "v": 1]) == nil, "el texto es texto")
+    verdad(Borradores.de(["agente": "luna", "texto": "x", "v": true]) == nil, "la versión es un número")
+    igual(Borradores.de(["agente": "luna", "texto": String(repeating: "a", count: 30000), "v": 1])?.texto.count, Borradores.maxTexto, "acotado")
+    igual(Borradores.de(["agente": "luna", "texto": "x", "v": 1])?.canal, "escritorio", "sin canal: el del Compañero")
+
+    var todos: [String: Borradores.Uno] = [:]
+    verdad(Borradores.poner(b1!, en: &todos), "el primero gana")
+    var viejo = b1!; viejo.texto = "de antes"; viejo.v = 99
+    verdad(!Borradores.poner(viejo, en: &todos), "uno más viejo no pisa al nuevo")
+    verdad(!Borradores.poner(b1!, en: &todos), "el mismo, tampoco (no se reparte de nuevo)")
+    var nuevo = b1!; nuevo.texto = "hola, ¿me ayudas?"; nuevo.v = 101
+    verdad(Borradores.poner(nuevo, en: &todos), "el más nuevo gana")
+    var otraConv = b1!; otraConv.conv = "c2"; otraConv.texto = "otra"; otraConv.v = 50
+    verdad(Borradores.poner(otraConv, en: &todos), "otra conversación es otro borrador (aunque su versión sea menor)")
+    var otroCanal = b1!; otroCanal.canal = "escritorio-trabajo"; otroCanal.v = 1
+    verdad(Borradores.poner(otroCanal, en: &todos), "otro canal, otro borrador")
+    igual(todos.count, 3, "tres llaves")
+    var vacio = nuevo; vacio.texto = ""; vacio.v = 102
+    verdad(Borradores.poner(vacio, en: &todos), "mandarlo lo vacía (y el vacío también gana)")
+    verdad(!Borradores.paraGuardar(todos).contains { $0.clave == vacio.clave }, "uno vacío no se guarda")
+
+    let c = carpetaDePrueba("borradores")
+    let ruta = (c as NSString).appendingPathComponent(Borradores.archivo)
+    verdad(DeUnGolpe.escribir(Borradores.datos(todos), en: ruta), "guardado")
+    igual(permisos(ruta), 0o600, "solo tú los lees (0600)")
+    let leidos = Borradores.leer(FileManager.default.contents(atPath: ruta))
+    igual(leidos.count, 2, "al volver a abrir, los que tienen texto")
+    igual(leidos[otraConv.clave]?.texto, "otra", "con su texto")
+    igual(leidos[otraConv.clave]?.v, 50, "y su versión")
+    verdad(Borradores.leer("{".data(using: .utf8)).isEmpty && Borradores.leer(nil).isEmpty, "lo roto, nada")
+    let roto = #"{"borradores": [{"agente": "luna", "conv": "", "texto": "bien", "v": 3}, {"agente": 7}, "x"]}"#
+    igual(Borradores.leer(roto.data(using: .utf8)).count, 1, "lo que venga mal se salta")
+    var muchos: [String: Borradores.Uno] = [:]
+    for i in 0..<(Borradores.maxCuantos + 20) {
+        _ = Borradores.poner(Borradores.Uno(agente: "a\(i)", canal: "escritorio", conv: "", texto: "t", v: Double(i + 1)), en: &muchos)
+    }
+    igual(Borradores.paraGuardar(muchos).count, Borradores.maxCuantos, "a lo más \(Borradores.maxCuantos)")
+    verdad(Borradores.paraGuardar(muchos).allSatisfy { $0.v > 20 }, "se van los más viejos")
+    let js = Borradores.js(b1!)
+    verdad(js.hasPrefix("typeof WSM!=='undefined'&&WSM.borrador&&WSM.borrador({") && js.contains(#""texto":"hola""#), "a la otra página, como JSON")
+    verdad(Borradores.js([:]) == nil, "sin borradores, nada que mandar")
+    verdad(Borradores.js(todos)?.contains("WSM.borradores([") == true, "al cargar, todos")
+}
+
 @main
 struct Pruebas {
     static func main() {
@@ -268,6 +369,8 @@ struct Pruebas {
         enlaces()
         clicFicha()
         m3()
+        visible()
+        borradores()
         if fallos.isEmpty {
             print("ok \(hechas)")
             exit(0)

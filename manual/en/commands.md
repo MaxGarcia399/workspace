@@ -91,9 +91,9 @@ _also: `conexiones`_
 
 ### `workspace web`
 
-Opens Workspace in your browser: a local page, only on this computer.
+Starts Workspace's local server (the one the hub and the Companion use), without opening a browser.
 
-**When:** To see and talk to your agents without the terminal; close it with Ctrl+C.
+**When:** Rarely needed: the hub and the Companion start it by themselves. Ctrl+C shuts it down.
 
 ### `workspace update [--check | --rollback | --force | --auto auto|notify|off]`
 

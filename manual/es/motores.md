@@ -59,7 +59,7 @@ Workspace:
 - **En cada arranque, sin escribir nada en Copilot:** la herramienta de memoria de Workspace
   (`--additional-mcp-config=@~/.claude/workspace/copilot-mcp.json`) y el permiso para usar
   **solo** sus herramientas (`--allow-tool=workspace-memoria(guardar_nota)`, `…(guardar_resumen)`,
-  `…(ver_memoria)` y `…(reportar_avance)`, el avance de una skill que arrancaste desde la página):
+  `…(ver_memoria)` y `…(reportar_avance)`, el avance de una skill que arrancaste desde el hub):
   tu agente guarda sus notas sin que Copilot te pregunte, sin pasar por la
   terminal, y solo en la memoria de su pestaña; la terminal y lo demás siguen preguntando. Y
   `--excluded-tools=session_store_sql` (apaga el buscador de conversaciones viejas de Copilot:
@@ -288,10 +288,10 @@ Si un agente tuyo viene de una versión anterior que le dejaba correr cualquier 
 preguntarte, al actualizar pasa solo a esto (su configuración anterior queda respaldada).
 
 **Los comandos de Workspace no te piden permiso.** Guardar la memoria de la pestaña y contar el
-avance de una skill que arrancaste desde la página son de Workspace, y van aprobados, solo ellos:
+avance de una skill que arrancaste desde el hub son de Workspace, y van aprobados, solo ellos:
 - **Claude Code:** en el `--settings` de cada sesión: `workspace memoria …` y `workspace pasos …`
   (en Windows, `workspace.cmd …`). El agente debe usar el comando completo, solo y en una línea:
-  así se lo pide la página al arrancar la skill.
+  así se lo pide Workspace al arrancar la skill.
 - **GitHub Copilot, Cursor, Kiro y Antigravity:** con la herramienta de Workspace (`guardar_nota`,
   `guardar_resumen`, `ver_memoria` y `reportar_avance`), aprobada por su nombre y sin pasar por la
   terminal, también en Windows. En estos cuatro Workspace no aprueba ningún comando de terminal:
@@ -299,7 +299,7 @@ avance de una skill que arrancaste desde la página son de Workspace, y van apro
   nombra el comando), ese comando sí te lo pregunta.
 - **Codex, OpenCode y OpenClaw** los corren sin preguntarte con lo que deja Workspace.
 
-Si aun así tu agente te pide permiso para contar su avance, la página te lo dice tal cual («Tu
+Si aun así tu agente te pide permiso para contar su avance, el hub te lo dice tal cual («Tu
 agente pide permiso para reportar su avance (comando de Workspace)»), con **Permitir** y **No**.
 
 ## Revisión de skills (opcional)

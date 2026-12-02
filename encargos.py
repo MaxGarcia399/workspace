@@ -5,9 +5,18 @@ Decisiones del dueño (plan «Actuar y entregar», 21-nov): A7-a (los entregable
 UN OK), A8-a (la tarjeta de entrega), A10-a (avance y «te toca»). Y su ajuste del 22-nov: el monito es la superficie
 principal; el trabajo pasa callado en segundo plano y el monito solo llama la atención al terminar o si te necesita.
 
-  · La conversación de trabajo es la de la PÁGINA del agente (canal «navegador»): la que ya existe (E1-2-a). La del
-    monito (canal «escritorio») sigue con su regla D-79: ella solo PROPONE el encargo; nada pasa sin el clic del socio en
-    la tarjeta que arma la app.
+  · C1 (plan Compañero v2/v3): la conversación de trabajo es la del COMPAÑERO (canal «escritorio-trabajo»: su pestaña
+    oculta, su historial, su sesión del motor), aparte de su plática y de la del CLI. Cada encargo guarda su origen
+    (`origen_conv` = {canal, agente, conv}): dónde corre y adónde vuelve lo que le pidas (responder, permisos, «Pedir
+    cambios», reintentar). Sin origen identificable, 409 sin_origen: nada sale. Uno de antes de esta versión (sin
+    origen) sigue en la del CLI para su seguimiento, visto y parar (F4); pedirle algo desde el Compañero se hace en su
+    conversación de trabajo. Nada del Compañero entra a la conversación del CLI (plan v3). La plática del monito
+    (canal «escritorio») sigue con su regla D-79: ella solo PROPONE el encargo; nada pasa sin el clic del socio en la
+    tarjeta que arma la app.
+  · 1-dic (frente del ayudante): también en los motores cuya vía de control pregunta antes de escribir y de correr
+    (Codex, OpenCode, Copilot, Kiro…: por_permisos), su conversación de trabajo se abre con la regla que pregunta todo y
+    Workspace contesta por el socio con el nivel del encargo (control/base.para_el_encargo): sin casilla. Los que
+    escriben o corren sin preguntar siguen pidiendo «Igual que en su página».
   · Fable v2 ⛔ «la puerta de la oficina»: el encargo NO hereda el nivel de la página (de fábrica «Automático», que corre
     comandos sin preguntar) porque lleva un archivo de verdad, contenido ajeno. Tiene SU nivel, el más chico que sirve:
     leer y escribir solo en su carpeta (los insumos del cliente, intocables), leer quién es y sus skills, sin comandos ni
@@ -23,7 +32,9 @@ principal; el trabajo pasa callado en segundo plano y el monito solo llama la at
     plantilla de una lista fija. Nada de lo que el modelo del monito escribió viaja como orden: su título solo nombra la
     carpeta (en ascii) y se enseña en la tarjeta.
   · Si su conversación de trabajo está ocupada, el encargo espera su turno (la cola de la página). Varios agentes
-    pueden trabajar a la vez; el mismo agente, uno tras otro.
+    pueden trabajar a la vez; el mismo agente, uno tras otro. Lo que te pregunta cada uno es SUYO (hallazgo 4 del
+    advisor): la instrucción de otro encargo no la contesta, y tu respuesta lleva su id (respuesta_cid): sale con SU
+    nivel, a él le llega y él termina con el turno de esa respuesta.
   · Lo entregado vive en su carpeta conocida: deliverables/<proyecto>/ (con versiones: «Pedir cambios» hace la v2 junto
     a la v1, nunca encima).
 
@@ -68,6 +79,12 @@ FINALES = ("listo", "error", "parado", "interrumpido")
 _NO_ES_ENTREGA = re.compile(r"^(?:[_.]|readme(?:\.md)?$)", re.I)
 _VERSION = re.compile(r"^(?P<base>.*?)(?:[ _-]v(?P<n>\d{1,3}))?$", re.I)
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+#: El id de un encargo («s-<fecha y hora>-<4 hex>») y tu respuesta a lo que preguntó («rq-<su id sin s->-<huella de su
+#: pregunta>»). Hallazgo 4 (advisor, ronda Client): la respuesta lleva el id del encargo DUEÑO de la pregunta: de ahí
+#: salen su nivel y adónde vuelve, nunca del encargo más nuevo de su conversación.
+_EID = re.compile(r"^s-(\d{14}-[0-9a-f]{4})$")
+_RQ = re.compile(r"^rq-(\d{14}-[0-9a-f]{4})-[0-9a-f]{8}$")
+_HUELLA = re.compile(r"-([0-9a-f]{8})$")
 
 
 def _P():
@@ -91,9 +108,60 @@ def _limpio(t, tope, renglones=False):
     return t.strip()[:tope]
 
 
+def por_permisos(motor):
+    """1-dic (frente del ayudante) · ¿Workspace acota un encargo de este motor contestando por el socio lo que su motor
+    PREGUNTA? Sí si su vía de control (la que usa la página: control.para_escribir) le escribe y pregunta antes de
+    escribir y de correr (control.VIAS sin «sin_preguntar»): su conversación de trabajo se abre con la regla que pregunta
+    todo y el portero del encargo (control/base.para_el_encargo) contesta con SU nivel. Los que escriben o corren sin
+    preguntar (Cursor, Hermes, OpenClaw) no: con ellos el encargo sigue pidiendo la elección del socio. Claude Code no va
+    por aquí (ACOTA: una corrida por mensaje, con su modo y sus reglas)."""
+    m = str(motor or "")
+    if not m or m in ACOTA:
+        return False
+    try:
+        import control
+        mc = control.para_escribir(m)
+        v = control.VIAS.get(mc or "")
+        return bool(v) and mc not in ACOTA and not v.get("sin_preguntar")
+    except Exception:
+        return False
+
+
 def acotable(motor):
-    """¿Workspace puede acotar el turno de un encargo con este motor? (Fable v2: ACOTA)"""
-    return str(motor or "") in ACOTA
+    """¿Workspace puede acotar el turno de un encargo con este motor? (Fable v2: ACOTA, una corrida por mensaje; 1-dic:
+    o contestando lo que su motor pregunta, por_permisos)"""
+    return str(motor or "") in ACOTA or por_permisos(motor)
+
+
+def respuesta_cid(eid, pid):
+    """El envío de tu respuesta a la pregunta `pid` («pide-…-<huella>», pagina_v2._pide_como_pregunta) del encargo
+    `eid`: «rq-<su id sin s->-<huella>». El mismo para la misma pregunta (no sale dos veces). '' si no tienen forma."""
+    m, h = _EID.match(str(eid or "")), _HUELLA.search(str(pid or ""))
+    if not m or not h or not str(pid).startswith("pide-"):
+        return ""
+    return "rq-%s-%s" % (m.group(1), h.group(1))
+
+
+def dueno_de(cid):
+    """El encargo (su id) de un envío de su conversación: su instrucción («en-…») o tu respuesta a lo que preguntó
+    (respuesta_cid). '' si no es de ningún encargo, o es una respuesta sin dueño (la de una pregunta que no es suya)."""
+    c = str(cid or "")
+    if c.startswith("en-"):
+        return "s-" + c[3:] if _EID.match("s-" + c[3:]) else ""
+    m = _RQ.match(c)
+    return "s-" + m.group(1) if m else ""
+
+
+def contestado(d, cid):
+    """Para pasos.actualizar, al salir tu respuesta `cid` a lo que preguntó el encargo `d` (hallazgo 4): ya no te
+    espera (pasos.contestada) y termina con el turno de ESA respuesta, no con el de antes de preguntar. → True si
+    cambió."""
+    cambio = _pasos().contestada(d)
+    enc = d.get("encargo")
+    if isinstance(enc, dict) and cid and (enc.get("respuesta") or {}).get("cid") != cid:
+        enc["respuesta"] = {"cid": cid, "t": round(time.time(), 3)}
+        cambio = True
+    return cambio
 
 
 def nivel_de(comandos=False, internet=False, como_pagina=False, motor=""):
@@ -216,14 +284,15 @@ def entrega(agente, ruta):
 
 def entregas(agente, tope=30):
     """Lo entregado de un agente, lo más nuevo primero (el panel grande, «Entregas»): su carpeta deliverables/ (sin los
-    insumos del cliente ni los README) y lo que trajeron sus encargos."""
+    insumos del cliente ni los README) y lo que trajeron sus encargos. C1: lo de un encargo lleva su `origen_conv` (su
+    «Pedir cambios» vuelve a esa conversación); lo demás no trae origen (la UI manda el de su conversación de trabajo)."""
     P = _P()
     brain = P.cerebro(agente) if isinstance(agente, str) else None
     if not brain:
         return {"ok": False, "status": 404, "error": "localhost.err.agente"}
     vistos, out = set(), []
 
-    def sumar(real, de_encargo=""):
+    def sumar(real, de_encargo="", origen=None):
         if not real or real in vistos or not os.path.isfile(real) or _NO_ES_ENTREGA.match(os.path.basename(real)):
             return
         vistos.add(real)
@@ -232,13 +301,16 @@ def entregas(agente, tope=30):
         except OSError:
             return
         _b, n, ext = version_de(os.path.basename(real))
-        out.append({"ruta": relativa(brain, real), "nombre": os.path.basename(real), "ext": ext.lstrip(".").lower(),
-                    "t": round(st.st_mtime, 3), "tam": st.st_size, "version": n,
-                    "carpeta": relativa(brain, os.path.dirname(real)), "encargo": de_encargo})
+        x = {"ruta": relativa(brain, real), "nombre": os.path.basename(real), "ext": ext.lstrip(".").lower(),
+             "t": round(st.st_mtime, 3), "tam": st.st_size, "version": n,
+             "carpeta": relativa(brain, os.path.dirname(real)), "encargo": de_encargo}
+        if origen:
+            x["origen_conv"] = origen
+        out.append(x)
     for e in _lista(brain, 20):
         enc = e.get("encargo") or {}
         for a in (enc.get("fin") or {}).get("archivos") or []:
-            sumar(dentro(brain, a.get("ruta")), e.get("id") or "")
+            sumar(dentro(brain, a.get("ruta")), e.get("id") or "", P.origen_de(enc, agente))
     raiz = os.path.join(brain, "deliverables")
     for d, carpetas, archivos in os.walk(raiz):
         if os.path.relpath(d, raiz).count(os.sep) >= 3:
@@ -250,7 +322,85 @@ def entregas(agente, tope=30):
     return {"ok": True, "entregas": out[:tope]}
 
 
+# ── «Cambiar X → v2» desde la plática (1-dic, frente del ayudante) ──────────────
+#: Lo que se mira de la plática del Compañero para saber qué entregó ahí (sus últimos turnos).
+PLATICA_TURNOS = 300
+
+
+def _de_entregas(rel):
+    """¿`rel` vive en la carpeta de entregas (deliverables/…), fuera de lo del cliente («_») y de lo oculto («.»)? Solo
+    eso puede ser la base de una versión nueva pedida desde la plática: su carpeta es donde escribe el encargo."""
+    partes = str(rel or "").replace("\\", "/").split("/")
+    return len(partes) >= 2 and partes[0] == "deliverables" and not any(p.startswith(("_", ".")) or p in ("", "..")
+                                                                         for p in partes[1:])
+
+
+def entregas_de_la_platica(brain, tope=12):
+    """Lo que el Compañero le entregó al socio (sus conversaciones: su plática y su trabajo), lo más nuevo primero: lo
+    que dejaron sus encargos pedidos desde el Compañero (su origen) y lo que enseñó en la plática (mostrar_archivo). Solo
+    lo que sigue en la carpeta de entregas del cerebro (deliverables/, nada de «_» ni de «.»). → [{ruta, nombre, t}]"""
+    if not brain:
+        return []
+    P = _P()
+    vistos, out = set(), []
+
+    def sumar(ruta):
+        real = dentro(brain, ruta)
+        if not real or not os.path.isfile(real):
+            return
+        rel = relativa(brain, real)
+        if rel in vistos or not _de_entregas(rel):
+            return
+        vistos.add(rel)
+        out.append({"ruta": rel, "nombre": os.path.basename(real), "t": round(os.path.getmtime(real), 3)})
+    for e in _lista(brain, 40):
+        enc = e.get("encargo") or {}
+        o = enc.get("origen_conv") if isinstance(enc.get("origen_conv"), dict) else {}
+        if o.get("canal") not in P.COMPANERO:
+            continue                                    # uno del CLI (o de antes de C1) no es de esta conversación
+        for a in (enc.get("fin") or {}).get("archivos") or []:
+            if isinstance(a, dict):
+                sumar(a.get("ruta"))
+    try:
+        eventos = P._leer_historial(brain, canal=P.ESC)[-PLATICA_TURNOS:]
+    except Exception:
+        eventos = []
+    for ev in eventos:
+        if isinstance(ev, dict) and ev.get("rol") == "agente":
+            for a in ev.get("archivos") or []:
+                if isinstance(a, dict):
+                    sumar(a.get("ruta"))
+    out.sort(key=lambda x: -x["t"])
+    return out[:tope]
+
+
+def base_de_la_platica(brain, base):
+    """La entrega `base` (su ruta, o su nombre como lo dice su tarjeta) si es una de las que el Compañero entregó
+    (entregas_de_la_platica), o None. Nunca una ruta cualquiera del cerebro: el encargo escribe junto a ella. Con su
+    nombre y varias iguales, la más nueva. → {ruta, nombre, destino (la versión que sigue), v (su número)}"""
+    b = str(base or "").strip()
+    if not brain or not b or len(b) > 1000 or "\x00" in b:
+        return None
+    lista = entregas_de_la_platica(brain, tope=40)
+    real = dentro(brain, b)
+    rel = relativa(brain, real) if real else ""
+    x = next((e for e in lista if e["ruta"] == rel), None) if rel else None
+    if x is None:
+        nom = os.path.basename(b.replace("\\", "/")).lower()
+        x = next((e for e in lista if e["nombre"].lower() == nom), None)
+    if x is None:
+        return None
+    destino = siguiente_version(brain, x["ruta"])
+    return {"ruta": x["ruta"], "nombre": x["nombre"], "destino": destino,
+            "v": version_de(os.path.basename(destino))[1]}
+
+
 # ── crear ────────────────────────────────────────────────────────────────────
+#: Revisión r2 de 4.1 · lo que cabe en el texto de un avance por comando sin tarjeta (control/base.texto_de_avance).
+AVANCE_TEXTO = ("En el texto del avance, solo letras, números, espacios y . , : ? ¿ ¡ - _ / « » y comillas (otro signo te "
+                "pide permiso).")
+
+
 def _instruccion(eid, enc, motor):
     """Lo que le llega a su conversación de trabajo: lo que pidió el socio (citado), el archivo, la plantilla, dónde
     guardar y cómo contar su avance. Corta (con ~1000 caracteres, Codex lo pegaba como «[Pasted Content]»)."""
@@ -295,11 +445,11 @@ def _instruccion(eid, enc, motor):
     if con_herramienta or motor in ("claude-code", "codex", "opencode"):
         lineas.append("Avance: con reportar_avance (no pide permiso), ejecucion \"%s\": plan al empezar, ahora/hecho por "
                       "paso, pide si necesitas algo del socio (y termina tu turno), y fin con el resumen en una línea. "
-                      "Sin esa herramienta: %s plan|ahora N|hecho N|fin \"resumen\", completo y solo en una línea."
-                      % (eid, cmd))
+                      "Sin esa herramienta: %s plan|ahora N|hecho N|fin \"resumen\", completo y solo en una línea. %s"
+                      % (eid, cmd, AVANCE_TEXTO))
     else:
         lineas.append("Avance: %s plan \"paso 1\" \"paso 2\"…, %s ahora N, %s hecho N y al final %s fin \"resumen en una "
-                      "línea\" (cada comando completo, solo, en una línea)." % (cmd, cmd, cmd, cmd))
+                      "línea\" (cada comando completo, solo, en una línea). %s" % (cmd, cmd, cmd, cmd, AVANCE_TEXTO))
     return "\n".join(lineas)
 
 
@@ -340,25 +490,36 @@ def _nivel_heredado(brain, base):
 
 
 def crear(agente, pedido, titulo="", plantilla="", archivo="", base="", archivo_nombre="", archivo_datos="", de="",
-          comandos=None, internet=None, como_pagina=False):
+          comandos=None, internet=None, como_pagina=False, origen_conv=None, canal="", corre_en="", base_platica=False):
     """Un encargo nuevo para la conversación de trabajo de `agente`. `pedido`: lo que pidió el socio (sus palabras o el
     botón que apretó). `archivo`: uno que ya vive en su cerebro; o `archivo_nombre` + `archivo_datos` (base64): la copia
     del archivo de verdad que la app manda con tu clic. `base`: la entrega de la que se hace la versión nueva («Pedir
     cambios»). `de`: el agente que se lo pasó («Pásaselo a…»). `comandos`/`internet`: lo que el socio marcó en la
     tarjeta de ESTE encargo (Fable v2; «Pedir cambios» hereda el del encargo que hizo la entrega). `como_pagina`: con un
-    motor que Workspace todavía no acota, el socio eligió que trabaje con el nivel de su página. → {ok, id, en_cola,
-    carpeta, destino}."""
+    motor que Workspace todavía no acota, el socio eligió que trabaje con el nivel de su página. C1: `origen_conv`, de
+    dónde se pidió ({canal, agente, conv}; sin él, 409 sin_origen y nada sale ni se escribe) y `canal`, desde dónde (el
+    Compañero manda «escritorio»): pagina_v2.canal_del_encargo dice dónde corre. `corre_en`: ya decidido (pasar,
+    reintentar). `base_platica` (1-dic): la base la propuso el agente en la plática (encargar(base=…), con tu clic en su
+    tarjeta): solo vale una entrega de las conversaciones del Compañero (base_de_la_platica), nunca otra ruta (403
+    base_ajena y nada sale). → {ok, id, en_cola, carpeta, destino, origen_conv}."""
     P = _P()
     pasos = _pasos()
     brain = P.cerebro(agente) if isinstance(agente, str) else None
     if not brain:
         return {"ok": False, "status": 404, "error": "localhost.err.agente"}
+    if corre_en:
+        corre = P._canal(corre_en)
+    else:
+        o = P.origen_valido(origen_conv, agente, canal)
+        if o is None:
+            return P.sin_origen()                # C1: sin origen identificable, nada sale (ni se copia nada)
+        corre = P.canal_del_encargo(o, canal)
     pedido = _limpio(pedido, MAX_PEDIDO, renglones=True)
     if not pedido or _secreto(pedido):
         return {"ok": False, "status": 400, "error": "localhost.err.formato" if not pedido else "localhost.err.llave"}
     if plantilla and plantilla not in PLANTILLAS:
         return {"ok": False, "status": 400, "error": "localhost.err.formato"}
-    motor = P.motor_de(agente, brain)
+    motor = P.motor_de(agente, brain, corre)    # C2 (F5): el motor del canal donde va a correr
     if not acotable(motor) and not como_pagina:
         # Fable v2: con este motor Workspace todavía no acota el turno; sin la elección del socio no sale con el nivel
         # de la página (de fábrica «Automático»: corre comandos sin preguntar)
@@ -367,6 +528,12 @@ def crear(agente, pedido, titulo="", plantilla="", archivo="", base="", archivo_
                           "trabaja con el nivel de su página." % P._nombre_motor(motor)}}
     titulo = _limpio(titulo, MAX_TITULO)
     destino, origen_archivo = "", ""
+    if base and base_platica:
+        b = base_de_la_platica(brain, base)
+        if b is None:
+            return {"ok": False, "status": 403, "error": "localhost.err.base_ajena",
+                    "datos": {"entregas": [x["nombre"] for x in entregas_de_la_platica(brain)[:5]]}}
+        base = b["ruta"]
     if base:
         real = dentro(brain, base)
         if not real or not os.path.isfile(real):
@@ -375,7 +542,10 @@ def crear(agente, pedido, titulo="", plantilla="", archivo="", base="", archivo_
         destino = siguiente_version(brain, base)
         carpeta = os.path.dirname(base) or "."
         titulo = titulo or version_de(os.path.basename(base))[0].replace("_", " ")
-        heredado = _nivel_heredado(brain, base) or {}
+        # «Pedir cambios» de su tarjeta (sin casillas): el nivel que elegiste para esa entrega. Greptile 4.4 (2-dic): un
+        # cambio que propuso el agente en la plática trae SU tarjeta con casillas: va con lo que marcaste ahí, nunca con
+        # lo heredado (lo que dejaste sin marcar llegaba sin el «no» y la base le devolvía comandos o internet)
+        heredado = {} if base_platica else (_nivel_heredado(brain, base) or {})
         comandos = heredado.get("comandos") if comandos is None else comandos
         internet = heredado.get("internet") if internet is None else internet
     else:
@@ -401,16 +571,21 @@ def crear(agente, pedido, titulo="", plantilla="", archivo="", base="", archivo_
                                          carpeta_rel=carpeta) or relativa(brain, real)
         else:
             archivo = relativa(brain, real)
+    pn = P.pestana(agente, crear=True, canal=corre)   # su conversación (la de trabajo del Compañero nace aquí)
+    if not pn:
+        return {"ok": False, "status": 404, "error": "localhost.err.pestana"}
     eid = "s-%s-%s" % (_dt.datetime.now().strftime("%Y%m%d%H%M%S"), secrets.token_hex(2))
     cid = "en-" + eid[2:]
     enc = {"titulo": titulo, "pedido": pedido, "plantilla": plantilla or "", "archivo": archivo or "",
            "origen_archivo": origen_archivo, "base": base or "", "destino": destino, "carpeta": carpeta,
            "de": _limpio(de, 60), "cid": cid, "t": round(time.time(), 3), "visto": False, "origen": "monito",
-           "nivel": nivel_de(comandos, internet, como_pagina, motor)}
-    pasos.guardar(eid, {"id": eid, "skill": "encargo", "ruta": "", "agente": agente, "pestana": P.NAV, "motor": motor,
+           "nivel": nivel_de(comandos, internet, como_pagina, motor),
+           # C1: dónde corre y adónde vuelve lo que le pidas (nunca otra conversación)
+           "origen_conv": P.origen_de_conversacion(agente, corre, pn[2])}
+    pasos.guardar(eid, {"id": eid, "skill": "encargo", "ruta": "", "agente": agente, "pestana": corre, "motor": motor,
                         "texto": pedido, "estado": "arrancando", "pasos": [], "pide": None, "creado": _ahora_iso(),
                         "encargo": enc}, brain)
-    r = P.mandar(agente, _instruccion(eid, enc, motor), cid)
+    r = P.mandar(agente, _instruccion(eid, enc, motor), cid, canal=corre)
     if r.get("ok") is False:
         d = pasos.leer(eid, brain)
         d["estado"] = "error"
@@ -418,18 +593,25 @@ def crear(agente, pedido, titulo="", plantilla="", archivo="", base="", archivo_
         pasos.guardar(eid, d, brain)
         return dict(r, id=eid)
     P._avisar()
-    return {"ok": True, "id": eid, "en_cola": bool(r.get("en_cola")), "carpeta": carpeta, "destino": destino}
+    return {"ok": True, "id": eid, "en_cola": bool(r.get("en_cola")), "carpeta": carpeta, "destino": destino,
+            "origen_conv": dict(enc["origen_conv"])}
 
 
-def pasar(de, a, ruta="", nota="", archivo_nombre="", archivo_datos="", comandos=False, internet=False, como_pagina=False):
+def pasar(de, a, ruta="", nota="", archivo_nombre="", archivo_datos="", comandos=False, internet=False, como_pagina=False,
+          origen_conv=None, canal=""):
     """«Pásaselo a…»: una entrega de `de` (o el archivo de verdad que manda la app) pasa a la carpeta de `a` y se vuelve
     un encargo suyo, con tu nota; queda anotado en el bus del equipo (messages.py, «handoff»). Al terminar, su monito te
     toca. El otro agente trabaja con el nivel de ESTE encargo (lo que marcaste), nunca con el de su página: pasarlo no
-    es una forma de subir de permisos (Fable v2 §2.4). → lo de crear()."""
+    es una forma de subir de permisos (Fable v2 §2.4). C1: `origen_conv` es la tarjeta de `de` (sin él, 409
+    sin_origen); corre en la conversación de trabajo del destino (su origen pasa a ser el de `a`). → lo de crear()."""
     P = _P()
     b_de, b_a = P.cerebro(de) if isinstance(de, str) else None, P.cerebro(a) if isinstance(a, str) else None
     if not b_de or not b_a or de == a:
         return {"ok": False, "status": 404, "error": "localhost.err.agente"}
+    o = P.origen_valido(origen_conv, de, canal)
+    if o is None:
+        return P.sin_origen()
+    corre = P.canal_del_encargo(o, canal)
     nota = _limpio(nota, MAX_NOTA, renglones=True)
     if _secreto(nota):
         return {"ok": False, "status": 400, "error": "localhost.err.llave"}
@@ -449,7 +631,8 @@ def pasar(de, a, ruta="", nota="", archivo_nombre="", archivo_datos="", comandos
         nombre = os.path.basename(real)
     pedido = nota or "Revisa este archivo y dime qué ves (lo importante, lo que no cuadra y qué sigue)."
     r = crear(a, pedido, titulo=os.path.splitext(nombre or "")[0][:MAX_TITULO], archivo_nombre=nombre,
-              archivo_datos=archivo_datos, de=de, comandos=comandos, internet=internet, como_pagina=como_pagina)
+              archivo_datos=archivo_datos, de=de, comandos=comandos, internet=internet, como_pagina=como_pagina,
+              corre_en=corre)
     if r.get("ok"):
         try:
             import messages
@@ -481,11 +664,12 @@ def _lista(brain, tope=20):
     return out
 
 
-def _turno_de(brain, cid, desde):
-    """La respuesta de su conversación de trabajo a este encargo (el turno del agente con ese envío), o None."""
+def _turno_de(brain, cid, desde, canal):
+    """La respuesta de su conversación de trabajo a este encargo (el turno del agente con ese envío), o None. C1: en el
+    historial de SU conversación (`canal`, de sesion_de_origen)."""
     P = _P()
     try:
-        for e in reversed(P._leer_historial(brain, P.NAV)):
+        for e in reversed(P._leer_historial(brain, P._canal(canal))):
             if float(e.get("t") or 0) < desde - 5:
                 break
             if e.get("rol") == "agente" and e.get("envio_id") == cid:
@@ -534,9 +718,9 @@ def _resumen_de(turno):
     return ""
 
 
-def _resolver(brain, e, s):
+def _resolver(brain, e, s, canal):
     """El estado vivo de un encargo (y, la primera vez que termina, lo que entregó: se guarda para no buscarlo otra
-    vez). `s`: la sesión de su conversación de trabajo, o None."""
+    vez). `s`: la sesión de su conversación de trabajo, o None; `canal`, el de esa conversación (sesion_de_origen)."""
     P = _P()
     pasos = _pasos()
     enc = e["encargo"]
@@ -544,22 +728,37 @@ def _resolver(brain, e, s):
     if fin:
         return fin.get("estado") or ("error" if fin.get("error") else "listo"), fin
     cid, t0 = enc.get("cid") or "", float(enc.get("t") or 0)
+    # hallazgo 4: si le contestaste lo que preguntó, termina con el turno de TU RESPUESTA (no con el de antes)
+    rq = enc.get("respuesta") if isinstance(enc.get("respuesta"), dict) else {}
+    ultimo, desde = (str(rq["cid"]), float(rq.get("t") or 0)) if rq.get("cid") else (cid, t0)
     estado, turno = "en_cola", None
     con = s.con if s is not None else None
+    corre = s is not None and (s.turno_pendiente or (con is not None and con.estado() in (
+        "trabajando", "esperando_permiso")))
+
+    def suyo(c):
+        """Su instrucción o tu respuesta a lo que preguntó ÉL (la instrucción de otro encargo no es suya)."""
+        return bool(c) and (c == cid or dueno_de(c) == e.get("id"))
     # el historial de su conversación de trabajo puede ser grande: se lee solo cuando ya no está en su cola ni
     # haciéndolo (y una vez: al terminar, lo que entregó se guarda en el encargo)
-    if s is not None and (any(x.get("id") == cid for x in s.cola) or (s.ocupado or {}).get("cid") == cid):
-        estado = "en_cola"
-    elif s is not None and s.cid == cid and (s.turno_pendiente or (con is not None and con.estado() in (
-            "trabajando", "esperando_permiso"))):
+    if s is not None and (any(suyo(x.get("id")) for x in s.cola) or suyo((s.ocupado or {}).get("cid"))):
+        estado = "en_cola"                          # (también tu respuesta, si espera su turno tras otro encargo)
+    elif suyo(s.cid if s is not None else "") and corre:
         estado = "trabajando"                       # aunque ya dijo «fin»: lo que enseñó al final llega con su turno
+    elif e.get("estado") == "pide":
+        # te espera: preguntó y terminó su turno (lo que dice su instrucción). No ha terminado: su tarjeta trae la
+        # pregunta (de: «necesita») y tu respuesta le llega a su conversación
+        estado = "trabajando"
+    elif s is not None and _pasos().abierta(e) and str(s.cid or "").startswith("rq-") and not dueno_de(s.cid) \
+            and corre:
+        estado = "trabajando"                       # sigue con lo que le contestaste (una respuesta sin dueño)
     else:
-        turno = _turno_de(brain, cid, t0)
+        turno = _turno_de(brain, ultimo, desde, canal)
         if e.get("estado") == "listo" or turno is not None:
             estado = "listo"
-        elif s is not None and s.cid == cid:
+        elif s is not None and s.cid == ultimo:
             estado = "error" if s.error else "listo"
-        elif time.time() - t0 > NUNCA_EMPEZO_S:
+        elif time.time() - desde > NUNCA_EMPEZO_S:
             estado = "interrumpido"
     if estado in FINALES:
         fin = {"estado": estado, "t": round(time.time(), 3), "archivos": _producidos(brain, enc, turno),
@@ -591,6 +790,45 @@ def _pasos_de(e):
     return {"i": i, "n": len(lista), "texto": _limpio(p.get("nota") or p.get("texto"), 120)}
 
 
+#: 2 · lo que va escribiendo un encargo (los archivos nuevos de su carpeta), a lo más.
+VIVO_ESCRITOS = 3
+
+
+def _vivo(brain, e, s):
+    """2 (frente del ayudante) · lo que se sabe de un encargo que trabaja, aunque su agente no cuente su avance
+    (reportar_avance): desde cuándo trabaja (el inicio de SU turno; si no se sabe, cuando lo encargaste), la herramienta
+    que usa su conversación de trabajo (si es SU turno: la de la foto, en simple) y lo que va escribiendo en su carpeta
+    (lo nuevo desde que lo encargaste). Nada se inventa: lo que no se sabe no va. → {desde, hace?, escritos?}"""
+    enc = e["encargo"]
+    t0 = float(enc.get("t") or 0)
+    cid = enc.get("cid") or ""
+    suyo = s is not None and bool(s.cid) and (s.cid == cid or dueno_de(s.cid) == e.get("id"))
+    desde = float(getattr(s, "desde", 0) or 0) if suyo else 0.0
+    out = {"desde": round(max(desde, t0) if desde else t0, 3)}
+    h = getattr(s, "hace", None) if suyo else None
+    if isinstance(h, dict) and h.get("n"):
+        try:
+            frase = _P()._frases().hace(h.get("n"), h.get("d"), h.get("f"), carpeta=brain)
+        except Exception:
+            frase = ""
+        if frase:
+            out["hace"] = _limpio(frase, 120)
+    carpeta = dentro(brain, enc.get("carpeta") or "")
+    if carpeta and os.path.isdir(carpeta):
+        nuevos = []
+        try:
+            for nom in os.listdir(carpeta):
+                p = os.path.join(carpeta, nom)
+                if not _NO_ES_ENTREGA.match(nom) and os.path.isfile(p) and os.path.getmtime(p) >= t0 - 2 \
+                        and relativa(brain, p) != enc.get("base"):
+                    nuevos.append((os.path.getmtime(p), nom))
+        except OSError:
+            nuevos = []
+        if nuevos:
+            out["escritos"] = [_limpio(n, 80) for _t, n in sorted(nuevos, reverse=True)[:VIVO_ESCRITOS]]
+    return out
+
+
 def de(agente, tope=FOTO_MAX, dias=FOTO_DIAS):
     """Los encargos de `agente` para la foto del monito, lo más nuevo primero. Con lo que necesita de ti (su pregunta o
     el permiso que pide su conversación de trabajo mientras hace ESTE encargo)."""
@@ -598,19 +836,21 @@ def de(agente, tope=FOTO_MAX, dias=FOTO_DIAS):
     brain = P.cerebro(agente)
     if not brain:
         return []
-    s = P._ses(agente, P.NAV)
     limite = time.time() - dias * 86400
     out = []
     for e in _lista(brain, tope):
         enc = e["encargo"]
         if float(enc.get("t") or 0) < limite:
             continue
-        estado, fin = _resolver(brain, e, s)
+        o, s = P.sesion_de_origen(enc, agente)  # C1: la sesión de SU conversación (uno de antes: la del CLI)
+        estado, fin = _resolver(brain, e, s, o["canal"])
         x = {"id": e["id"], "titulo": enc.get("titulo") or "", "pedido": _limpio(enc.get("pedido"), 300),
              "plantilla": enc.get("plantilla") or "", "estado": estado, "base": enc.get("base") or "",
              "destino": enc.get("destino") or "", "carpeta": enc.get("carpeta") or "", "de": enc.get("de") or "",
              "creado": enc.get("t") or 0, "visto": bool(enc.get("visto")), "pasos": None, "archivos": [],
-             "resumen": "", "permiso": None, "pregunta": None}
+             "resumen": "", "permiso": None, "pregunta": None,
+             # C1: su origen viaja con su tarjeta (responder, permisos, «Pedir cambios» y reintentar lo mandan de vuelta)
+             "origen_conv": o}
         if fin:
             x.update(archivos=fin.get("archivos") or [], resumen=fin.get("resumen") or "",
                      terminado=fin.get("t") or 0, error=fin.get("error") or "")
@@ -620,7 +860,7 @@ def de(agente, tope=FOTO_MAX, dias=FOTO_DIAS):
                 eventos = []
                 try:
                     from arquitectura import registro
-                    pn = P.pestana(agente)
+                    pn = P.pestana(agente, canal=o["canal"])
                     eventos = registro.leer(pn[0], pn[2])[0] if pn else []
                 except Exception:
                     pass
@@ -628,7 +868,8 @@ def de(agente, tope=FOTO_MAX, dias=FOTO_DIAS):
                 if pr:
                     x["pregunta"] = pr
                     x["estado"] = "necesita"
-            if estado == "trabajando" and s is not None and s.permiso and s.cid == enc.get("cid"):
+            if estado == "trabajando" and s is not None and s.permiso and (
+                    s.cid == enc.get("cid") or dueno_de(s.cid) == e["id"]):     # (también en la vuelta de tu respuesta)
                 pm = s.permiso
                 x["permiso"] = {"id": pm.get("id"), "herramienta": pm.get("herramienta") or "",
                                 "detalle": pm.get("detalle") or "", "archivo": pm.get("archivo") or "",
@@ -636,7 +877,16 @@ def de(agente, tope=FOTO_MAX, dias=FOTO_DIAS):
                 if enc.get("origen_archivo"):
                     # Fable v2 §2.2.5: lo pide DESPUÉS de leer un archivo ajeno (la tarjeta lo dice)
                     x["permiso"]["leyo"] = _limpio(enc["origen_archivo"], 120)
+                # 1-dic: lo que pide de más que el socio no marcó (un comando, internet): su tarjeta lo dice en una línea
+                clase = (pm.get("que") or {}).get("clase") if isinstance(pm.get("que"), dict) else ""
+                n = enc.get("nivel") or {}
+                if clase == "comando" and not n.get("comandos"):
+                    x["permiso"]["extra"] = "comandos"
+                elif clase == "web" and not n.get("internet"):
+                    x["permiso"]["extra"] = "internet"
                 x["estado"] = "necesita"
+            if x["estado"] == "trabajando":
+                x["vivo"] = _vivo(brain, e, s)      # 2: lo que se sabe, aunque no cuente sus pasos
         out.append(x)
     return out
 
@@ -653,18 +903,23 @@ def firma(agente):
         partes = ["%d" % st.st_mtime_ns]
     except OSError:
         return ""
-    s = P._ses(agente, P.NAV)
-    cola = tuple(str(x.get("id") or "") for x in (s.cola if s is not None else []))
-    if s is not None and ((s.cid or "").startswith("en-") or any(c.startswith("en-") for c in cola)):
-        con = s.con
-        partes.append(repr((s.cid, s.turno_pendiente, con.estado() if con else "", cola,
-                            (s.permiso or {}).get("id"), bool(s.error))))
+    for c in P.CANALES:                          # C1: la de cada conversación donde puede correr uno (su origen)
+        s = P._ses(agente, canal=c)
+        cola = tuple(str(x.get("id") or "") for x in (s.cola if s is not None else []))
+        # (también la vuelta de tu respuesta a uno: hallazgo 4)
+        if s is not None and any((x or "").startswith("en-") or dueno_de(x) for x in (s.cid,) + cola):
+            con = s.con
+            partes.append(repr((c, s.cid, s.turno_pendiente, con.estado() if con else "", cola,
+                                (s.permiso or {}).get("id"), bool(s.error))))
     return "|".join(partes)
 
 
-def accion(agente, id, accion):
+def accion(agente, id, accion, origen_conv=None, canal=""):
     """Lo que haces con un encargo desde el monito: «visto» (ya lo viste: el número del nido baja), «parar» (si espera
-    su turno, sale de la cola; si se está haciendo, se para su conversación de trabajo) o «reintentar» (otro igual)."""
+    su turno, sale de la cola; si se está haciendo, se para su conversación de trabajo) o «reintentar» (otro igual).
+    C1: parar va a SU conversación (sesion_de_origen; uno de antes, la del CLI: F4); reintentar es un encargo nuevo y
+    pide `origen_conv` (409 sin_origen sin él): corre donde corría o, uno de antes pedido desde el Compañero, en su
+    conversación de trabajo."""
     P = _P()
     pasos = _pasos()
     brain = P.cerebro(agente) if isinstance(agente, str) else None
@@ -680,22 +935,35 @@ def accion(agente, id, accion):
         P._avisar()
         return {"ok": True}
     if accion == "parar":
-        s = P._ses(agente, P.NAV)
-        if s is not None and any(x.get("id") == enc.get("cid") for x in s.cola):
-            P.quitar(agente, enc["cid"])
-        elif s is not None and s.cid == enc.get("cid"):
-            P.parar(agente)
+        if enc.get("fin"):
+            return {"ok": True}                     # ya terminó: lo que entregó se queda (no se vuelve «parado»)
+        o, s = P.sesion_de_origen(enc, agente)
+        # lo suyo: su instrucción y tu respuesta a lo que preguntó (hallazgo 4: la que espera tras otro encargo sale de
+        # la cola; no se va después con el nivel de ese otro). Lo de otro encargo, no se toca
+        def suyo(c):
+            return bool(c) and (c == enc.get("cid") or dueno_de(c) == id)
+        suyos = [x.get("id") for x in (s.cola if s is not None else []) if suyo(x.get("id"))]
+        for c in suyos:
+            P.quitar(agente, c, canal=o["canal"])
+        if not suyos and s is not None and suyo(s.cid):
+            P.parar(agente, canal=o["canal"])
         enc["fin"] = {"estado": "parado", "t": round(time.time(), 3), "archivos": [], "resumen": ""}
         d["estado"] = "listo"
         pasos.guardar(id, d, brain)
         P._avisar()
         return {"ok": True}
     if accion == "reintentar":
+        pedido_desde = P.origen_valido(origen_conv, agente, canal)
+        if pedido_desde is None:
+            return P.sin_origen()
+        o = P.origen_de(enc, agente)
+        # corre donde corría (uno de antes: según desde dónde lo pides); desde el Compañero, nunca en la del CLI
+        corre = P.canal_del_encargo(pedido_desde if o.get("heredado") else o, canal)
         n = enc.get("nivel") or {}
         return crear(agente, enc.get("pedido") or "", titulo=enc.get("titulo") or "", plantilla=enc.get("plantilla") or "",
                      archivo=enc.get("archivo") or "", base=enc.get("base") or "", de=enc.get("de") or "",
                      comandos=bool(n.get("comandos")), internet=bool(n.get("internet")),
-                     como_pagina=bool(n.get("como_pagina")))
+                     como_pagina=bool(n.get("como_pagina")), corre_en=corre)
     return {"ok": False, "status": 400, "error": "localhost.err.formato"}
 
 
@@ -719,6 +987,24 @@ def regimen_turno(brain, cid):
     if not carpeta.startswith(base + os.sep):
         return None
     return {"id": eid, "nivel": n, "carpeta": carpeta, "cerebro": base}
+
+
+def regimen_de_conversacion(brain, canal, cid=""):
+    """C1 · la conversación de trabajo del Compañero solo hace encargos: lo que le contestas a uno (su pregunta, el
+    envío `cid` de respuesta_cid) sale con el nivel del encargo DUEÑO de esa pregunta, nunca con el de la página ni con
+    el del más nuevo (hallazgo 4: con dos abiertos, la respuesta al primero salía con el nivel del segundo). Si ese
+    encargo ya terminó o no es de esta conversación, no sale. Lo que no es de ningún encargo, con el del único abierto
+    ahí; con varios no se sabe de cuál es: no sale. → lo de regimen_turno, o None."""
+    pasos = _pasos()
+    if str(cid or "").startswith("rq-") and dueno_de(cid):
+        d = pasos.leer(dueno_de(cid), brain)
+        enc = d.get("encargo") if d.get("skill") == "encargo" else None
+        if not isinstance(enc, dict) or (d.get("pestana") or "") != canal or enc.get("fin") or not pasos.abierta(d):
+            return None
+        return regimen_turno(brain, enc.get("cid") or "")
+    abiertos = [e for e in _lista(brain, 20)
+                if (e.get("pestana") or "") == canal and not e["encargo"].get("fin") and pasos.abierta(e)]
+    return regimen_turno(brain, abiertos[0]["encargo"].get("cid") or "") if len(abiertos) == 1 else None
 
 
 def plantillas():

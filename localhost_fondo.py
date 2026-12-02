@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
-"""WORKSPACE · localhost_fondo — «Workspace en el navegador» sin ocupar la terminal.
+"""WORKSPACE · localhost_fondo — el servidor local de Workspace (localhost_web) sin ocupar la terminal.
 
-La página local (localhost_web) la sirve UN solo proceso por máquina:
+Plan v3 (28-nov-2026): ya no hay página del navegador (se apartó: tag `aparte/pagina-navegador-2026-11-28`). El
+servidor es el backend que comparten el hub y el Compañero, y nunca abre el navegador. Lo sirve UN solo proceso por
+máquina:
 
   · `servir(fondo=True)` — lo que lanza el hub (`front.py web --fondo`,
-    desprendido y sin terminal, ver lanzar()): si ya hay una página viva la
-    reusa (abre el navegador en su link y sale); si no, la levanta, abre el
-    navegador y se queda sirviendo hasta «Apagar» en la página o un día
-    entero sin que nadie la use (INACTIVO_S).
+    desprendido y sin terminal, ver lanzar()): si ya hay uno vivo lo reusa
+    (y sale); si no, lo levanta y se queda sirviendo hasta que lo apaguen
+    (`POST /api/apagar`, el relevo) o un día entero sin que nadie lo use
+    (INACTIVO_S).
   · `servir()` — `workspace web` en una terminal: lo mismo, pero en ESTE
-    proceso hasta Ctrl+C (como siempre). Si ya hay una viva, la reusa.
+    proceso hasta Ctrl+C. Si ya hay uno vivo, lo dice y sale.
 
 El servidor vivo se anota en `<estado>/web/servidor.json`: pid y huella del
-proceso, puerto, link con la llave y la firma del código. Ese archivo es
-PRIVADO — 0600 en una carpeta 0700 (y la ACL de solo-tú en Windows), en la
-carpeta de estado de esta máquina (nunca en un cerebro) — y su contenido no
-se imprime ni va a un log: el link solo sale en pantalla cuando el navegador
-no se pudo abrir, como siempre hizo `workspace web`.
+proceso, puerto, la llave y la firma del código. Ese archivo es PRIVADO —
+0600 en una carpeta 0700 (y la ACL de solo-tú en Windows), en la carpeta de
+estado de esta máquina (nunca en un cerebro) — y su contenido no se imprime
+ni va a un log.
 
 Antes de reusar se comprueba que el proceso vive (con su huella: un pid
 reciclado no pasa), que el puerto responde CON esa llave y que el código no
@@ -35,8 +36,7 @@ quedó sirviendo sin ser la anotada (huérfana) se apaga al nacer la siguiente,
 para que nunca queden dos. Solo se renueva la página de ESTA instalación
 (su `raiz`): la de otra copia de Workspace no se toca.
 
-Stdlib; Mac, Linux y Windows. No toca localhost_web: usa su crear_servidor()
-y su enlace().
+Stdlib; Mac, Linux y Windows. No toca localhost_web: usa su crear_servidor().
 """
 import hmac
 import http.client
@@ -48,7 +48,6 @@ import subprocess
 import sys
 import threading
 import time
-import webbrowser
 
 import paths
 
@@ -56,8 +55,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 #: Cómo termina `front.py web --fondo` cuando NO se queda sirviendo.
 RC_FALLO = 1
-RC_REUSADA = 10           # ya había una página viva: abrió el navegador en ella
-RC_SIN_NAVEGADOR = 11     # ya había una viva, pero el navegador no se abrió
+RC_REUSADA = 10           # ya había uno vivo: se usa ese
 #: Una página desprendida que nadie usa en un día entero se apaga sola.
 INACTIVO_S = 24 * 3600
 VIGIA_CADA_S = 60.0
@@ -69,9 +67,10 @@ OCUPADA_S = 5.0           # tope de «¿tiene algo a medio hacer?» (la foto de 
 CANDADO_S = 20.0
 ESPERA_HUB_S = 15.0       # cuánto mira el hub al proceso que lanzó
 _LLAVE_RE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
-#: Lo que decide si la página viva corre el código de hoy (más web/localhost/*; el front nuevo es web/front/index.html).
+#: Lo que decide si el servidor vivo corre el código de hoy.
 _CODIGO = ("VERSION", "localhost_web.py", "pantalla_motor.py", "localhost_fondo.py", "localhost_sistema.py",
-           "localhost_front.py", "front_vivo.py", "neutral_transcript.py", os.path.join("web", "front", "index.html"), "dashboard.py", "i18n.py", os.path.join("lang", "es", "localhost.py"), os.path.join("lang", "en", "localhost.py"),
+           "localhost_front.py", "front_vivo.py", "neutral_transcript.py", "dashboard.py", "i18n.py",
+           os.path.join("lang", "es", "localhost.py"), os.path.join("lang", "en", "localhost.py"),
            os.path.join("lang", "es", "sistema_web.py"), os.path.join("lang", "en", "sistema_web.py"))
 
 
@@ -83,14 +82,8 @@ def ruta_estado():
 def firma():
     """Huella barata del código que sirve la página (stat, sin leer archivos)."""
     import hashlib
-    rels = list(_CODIGO)
-    try:
-        rels += sorted(os.path.join("web", "localhost", n)
-                       for n in os.listdir(os.path.join(HERE, "web", "localhost")))
-    except OSError:
-        pass
     partes = []
-    for rel in rels:
+    for rel in _CODIGO:
         try:
             st = os.stat(os.path.join(HERE, rel))
             partes.append("%s:%d:%d" % (rel, st.st_mtime_ns, st.st_size))
@@ -118,15 +111,6 @@ def leer():
     except (OSError, ValueError):
         return None
     return d if _valido(d) else None
-
-
-def enlace(d):
-    """El link de entrada (con la llave) del servidor anotado."""
-    base = "http://127.0.0.1:%d/" % int(d["puerto"])
-    e = str(d.get("enlace") or "")
-    if e.startswith(base) and str(d["llave"]) in e:
-        return e
-    return base + "?k=" + str(d["llave"])
 
 
 def _solo_mio(ruta):
@@ -178,14 +162,12 @@ def _marca():
         return {"pid": os.getpid(), "ctime": None, "t0": time.time()}
 
 
-def _guardar(srv, navegador=None):
-    import localhost_web
+def _guardar(srv):
     if not getattr(srv, "ws_desde", None):
         srv.ws_desde, srv.ws_marca, srv.ws_firma = time.time(), _marca(), firma()
         srv.ws_reg = "%d-%s.json" % (os.getpid(), secrets.token_hex(4))
     d = {"pid": os.getpid(), "proc": srv.ws_marca, "puerto": int(srv.server_address[1]),
-         "llave": srv.llave, "enlace": localhost_web.enlace(srv), "firma": srv.ws_firma,
-         "desde": srv.ws_desde, "navegador": navegador, "raiz": HERE}
+         "llave": srv.llave, "firma": srv.ws_firma, "desde": srv.ws_desde, "raiz": HERE}
     texto = json.dumps(d)
     _escribir_privado(ruta_estado(), texto)
     try:                                       # y en el registro de las que viven (las huérfanas: _barrer)
@@ -309,7 +291,9 @@ def _comando(pid):
 
 
 def _es_python_windows(pid):
-    """Windows: ¿el programa del proceso es Python? (QueryFullProcessImageNameW: sin consola ni WMI)."""
+    """Windows: ¿el programa del proceso es Python? (QueryFullProcessImageNameW: sin consola ni WMI). → True / False si
+    se pudo leer su programa; None si no se pudo (acceso denegado, ya no está, fuera de Windows): «no se sabe» no es «no
+    es Python» (revisión r2 de 3.6)."""
     try:
         import ctypes
         from ctypes import wintypes
@@ -321,18 +305,18 @@ def _es_python_windows(pid):
         k32.CloseHandle.argtypes = (wintypes.HANDLE,)
         h = k32.OpenProcess(0x1000, False, int(pid))          # PROCESS_QUERY_LIMITED_INFORMATION
         if not h:
-            return False
+            return None
         try:
             buf = ctypes.create_unicode_buffer(1024)
             n = wintypes.DWORD(1024)
             if not k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
-                return False
+                return None
             nombre = os.path.basename(buf.value).lower()
         finally:
             k32.CloseHandle(h)
         return nombre.startswith("python") or nombre in ("py.exe", "pyw.exe")
     except Exception:
-        return False
+        return None
 
 
 def _es_nuestra(d):
@@ -351,7 +335,7 @@ def _es_nuestra(d):
         if not vive or not ctime or not G._same_start(proc["ctime"], ctime):
             return False
         if os.name == "nt":
-            return _es_python_windows(pid)
+            return _es_python_windows(pid) is True
         cmd = _comando(pid) or ""
         return "front.py" in cmd and " web" in cmd
     except Exception:
@@ -484,12 +468,31 @@ def _pedir_json(d, ruta, timeout=OCUPADA_S):
         c.close()
 
 
+def _encargo_trabaja(e):
+    """Un encargo de la foto del Compañero (encargos.de): ¿tiene un turno vivo que «Apagar» cortaría? En cola, trabajando
+    o esperando tu PERMISO (su turno sigue vivo, esperándote). No (revisión r2 de Greptile 1.2): los terminados
+    (encargos.FINALES: listo, error, parado e interrumpido) ni el que te preguntó y terminó su turno (necesita, con su
+    pregunta: tu respuesta le llega después, en otro turno)."""
+    if not isinstance(e, dict):
+        return False
+    est = e.get("estado")
+    if est in ("en_cola", "trabajando"):
+        return True
+    if est == "necesita":
+        return bool(e.get("permiso"))
+    return False
+
+
 def _foto_ocupada(f):
     """Una foto de /api/v2/vivo: ¿algo que «Apagar» cortaría? Lo que trabaja SOLO en su terminal (sin conector de la
-    página) no: esos motores no son de la página."""
+    página) no: esos motores no son de la página. La del Compañero (canal escritorio) trae sus `encargos`: uno que de
+    verdad trabaja también cuenta, aunque su plática esté libre (Greptile 1.2; _encargo_trabaja)."""
     if not isinstance(f, dict):
         return False
     if f.get("abriendo") or f.get("cola"):
+        return True
+    encs = f.get("encargos")
+    if isinstance(encs, list) and any(_encargo_trabaja(e) for e in encs):
         return True
     est = f.get("estado")
     if est == "esperandote":
@@ -520,6 +523,98 @@ def ocupada(d, tope=OCUPADA_S):
     if st != 200 or not isinstance(cuerpo, dict):
         return None
     return ocupada_en(cuerpo)
+
+
+# ── el apagado que dejó pendiente la migración del chat en pausa ─────────────
+#: Revisión r2 de Greptile 1.6 (2-dic): si el servidor de antes, ocupado SOLO por el chat del hub, no se fue con
+#: «Apagar», la migración 202611301200_chat_del_hub_en_pausa no falla (un fallo «conocido» frenaba todas las
+#: migraciones siguientes hasta `workspace doctor`): deja esta marca en <estado>/hub y lo reintentan solos el hub al
+#: abrir (renovar) y el siguiente servidor al nacer (servir). Guarda solo la huella del servidor (nunca su llave).
+APAGADO_PENDIENTE = "chat_apagado_pendiente.json"
+
+
+def ruta_apagado_pendiente():
+    return os.path.join(paths.state_dir(), "hub", APAGADO_PENDIENTE)
+
+
+def _huella_servidor(d):
+    import hashlib
+    crudo = "%s|%s|%s" % (d.get("pid"), d.get("puerto"), d.get("llave"))
+    return hashlib.sha256(crudo.encode("utf-8")).hexdigest()[:24]
+
+
+def dejar_apagado_pendiente(d, ruta=None):
+    """Anota que ESTE servidor (`d`, el anotado) quedó por apagar. → True si quedó anotado."""
+    try:
+        from arquitectura import estado_json
+        estado_json.escribir(ruta or ruta_apagado_pendiente(),
+                             {"huella": _huella_servidor(d), "desde": time.strftime("%Y-%m-%dT%H:%M:%S")})
+        return True
+    except Exception:
+        return False
+
+
+def _fotos(cuerpo):
+    """Las fotos de una respuesta de /api/v2/vivo: la de cada agente y la de cada una de sus pestañas."""
+    for f in ((cuerpo or {}).get("agentes") or {}).values():
+        yield f
+        for t in ((f or {}).get("tab_fotos") or {}).values():
+            yield t
+
+
+def ocupado_por_el_chat(d, F=None):
+    """¿El servidor anotado `d` está ocupado SOLO por el chat del hub? → True · False (libre, o lo ocupa otra cosa)
+    · None (no se pudo saber). `F`: de dónde salen las preguntas (este módulo; las pruebas pasan uno de mentira)."""
+    F = F or sys.modules[__name__]
+    st, nav = F._pedir_json(d, "/api/v2/vivo?espera=0")
+    if st != 200 or not isinstance(nav, dict):
+        return None
+    if not F.ocupada_en(nav):
+        return False                            # libre: el relevo de siempre lo renueva
+    if not any(F._foto_ocupada(f) for f in _fotos(nav)):
+        return False                            # lo ocupa otra cosa (crear un agente, el Compañero…): se espera
+    st2, esc = F._pedir_json(d, "/api/v2/vivo?espera=0&canal=escritorio")
+    if st2 == 400:
+        return True                             # un servidor de antes del Compañero: no hay nada suyo que cortar
+    if st2 != 200 or not isinstance(esc, dict):
+        return None
+    return not any(F._foto_ocupada(f) for f in _fotos(esc))
+
+
+def reintentar_apagado_pendiente(d=None, como=None):
+    """Si la migración del chat en pausa dejó por apagar un servidor: lo reintenta, de forma segura. → «» (no había
+    nada pendiente, o ya no hace falta: ya se fue, ya corre el de hoy, es otro servidor o quedó libre y lo renueva el
+    relevo de siempre) · «apagado» (se fue: lo comprueba _apagar) · «pendiente» (sigue ahí, lo ocupa otra cosa o no se
+    pudo saber: se reintenta la próxima vez, sin decir nada). Nunca levanta."""
+    ruta = ruta_apagado_pendiente()
+    if not os.path.exists(ruta):
+        return ""
+    try:
+        from arquitectura import estado_json
+        try:
+            m = estado_json.leer(ruta) or {}
+        except ValueError:
+            m = {}
+        if d is None:
+            d, como = vivo()
+        if como != "viejo" or not d or not isinstance(m, dict) or m.get("huella") != _huella_servidor(d) \
+                or not _de_aqui(d):
+            _quitar(ruta)
+            return ""
+        oc = ocupado_por_el_chat(d)
+        if oc is None:
+            return "pendiente"
+        if not oc:
+            if ocupada(d) is False:
+                _quitar(ruta)                   # libre: lo renueva el relevo de siempre
+                return ""
+            return "pendiente"                  # lo ocupa otra cosa (el Compañero): después
+        if _apagar(d):
+            _quitar(ruta)
+            return "apagado"
+        return "pendiente"
+    except Exception:
+        return "pendiente"
 
 
 def _barrer(menos=()):
@@ -588,17 +683,6 @@ class _Candado(object):
         return False
 
 
-def _navegador(url):
-    # las pruebas nunca abren el navegador de quien las corre, tampoco una página desprendida que alguna dejó
-    # (22-nov: pestañas en la pantalla del socio); tests/_testutil lo prende para toda la suite y sus hijos
-    if os.environ.get("WORKSPACE_SIN_NAVEGADOR") == "1":
-        return False
-    try:
-        return bool(webbrowser.open(url))
-    except Exception:
-        return False
-
-
 def _t(clave, **kw):
     import i18n
     return i18n.t(clave, **kw)
@@ -655,10 +739,10 @@ def _restaurar(antes):
             pass
 
 
-def servir(fondo=False, abrir=True, decir=None):
-    """Reusa la página viva o levanta una y la sirve. `fondo`: el proceso
-    desprendido del hub (sin pantalla, se apaga sola si nadie la usa); si no,
-    `workspace web` en una terminal (Ctrl+C la cierra). → código de salida."""
+def servir(fondo=False, decir=None):
+    """Reusa el servidor vivo o levanta uno y lo sirve (sin abrir nada). `fondo`: el proceso desprendido del hub
+    (sin pantalla, se apaga solo si nadie lo usa); si no, `workspace web` en una terminal (Ctrl+C lo apaga).
+    → código de salida."""
     import localhost_web
     if decir is None:
         def decir(s):
@@ -670,18 +754,15 @@ def servir(fondo=False, abrir=True, decir=None):
             if como == "muerto" and _es_nuestra(d) and \
                     _peticion(d, "GET", "/api/textos", timeout=OCUPADA_S) == 200:
                 como = "vivo" if d.get("firma") == firma() else "viejo"     # solo tardó: no era muerta
+            if reintentar_apagado_pendiente(d, como) == "apagado":
+                como = "muerto"     # el de antes que el chat del hub dejó atorado ya se fue (r2 de Greptile 1.6)
             if como == "viejo" and ocupada(d) is not False:
                 como = "vivo"       # tiene algo a medio hacer: se usa así hasta que quede libre (renovar)
             if como == "vivo":
-                ok = _navegador(enlace(d)) if abrir else True
                 if not fondo:
-                    if ok:
-                        decir(_t("navegador.cli.reusada"))
-                    else:
-                        decir(_t("localhost.abrir", url=enlace(d)))
-                        decir(_t("localhost.no_compartir"))
+                    decir(_t("navegador.cli.reusada"))
                     return 0
-                return RC_REUSADA if ok else RC_SIN_NAVEGADOR
+                return RC_REUSADA
             if como == "viejo" or (como == "muerto" and _es_nuestra(d)):
                 _retirar(d)                     # la de antes (o una colgada que es la nuestra): que no queden dos
             if d:
@@ -698,21 +779,8 @@ def servir(fondo=False, abrir=True, decir=None):
         if not fondo:
             decir(_t("navegador.cli.fallo", err=type(e).__name__))
         return RC_FALLO
-    url = localhost_web.enlace(srv)
-    abierto = False
-    if abrir:
-        abierto = _navegador(url)
-        try:
-            _guardar(srv, navegador=abierto)
-        except OSError:
-            pass
-    if not fondo:
-        # el link lleva la llave: solo se imprime si el navegador no pudo abrirlo
-        if abierto:
-            decir(_t("localhost.abierto"))
-        else:
-            decir(_t("localhost.abrir", url=url))
-            decir(_t("localhost.no_compartir"))
+    if not fondo:                               # (la llave no se imprime: va en servidor.json, privado)
+        decir(_t("localhost.servidor"))
         decir(_t("localhost.apagar"))
     antes = _senales()
     if fondo:
@@ -739,14 +807,12 @@ def servir(fondo=False, abrir=True, decir=None):
 LANZAR_FLAGS_WINDOWS = 0x08000200
 
 
-def lanzar(abrir=True):
+def lanzar(abrir=False):
     """`front.py web --fondo` desprendido: sesión propia, sin terminal ni salida
     (nada de lo que diga llega a un log). Sobrevive al hub y al agente que el
-    hub lance después. `abrir=False`: sin abrir el navegador (el hub Paleta la
-    prende para su conversación directa). → Popen."""
+    hub lance después. Nunca abre el navegador (plan v3: no hay página); `abrir` se acepta por quien lo pasaba
+    (`lanzar(abrir=False)`, el hub) y no hace nada. → Popen."""
     argv = [sys.executable or "python3", os.path.join(HERE, "front.py"), "web", "--fondo"]
-    if not abrir:
-        argv.append("--sin-navegador")
     # Windows: CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP (su consola, escondida: los programas de consola que
     # abra —un motor, un `--version`— no sacan una ventana cada uno, como con DETACHED_PROCESS; y fuera del grupo
     # del hub, para que un Ctrl+C no la apague)
@@ -755,63 +821,26 @@ def lanzar(abrir=True):
                             stderr=subprocess.DEVNULL, cwd=HERE, **kw)
 
 
-def esperar(proc, tope=ESPERA_HUB_S, desde=None, pausa=0.1):
-    """Mira al proceso lanzado hasta `tope` s → «abierta» (página nueva y el
-    navegador abrió) · «reusada» · «sin_navegador» · «fallo» · «tarde» (sigue
-    arrancando: el navegador se abre solo en cuanto esté)."""
-    desde = time.time() if desde is None else desde
-    fin = time.monotonic() + tope
-    while True:
-        rc = proc.poll()
-        if rc is not None:
-            return {0: "abierta", RC_REUSADA: "reusada",
-                    RC_SIN_NAVEGADOR: "sin_navegador"}.get(rc, "fallo")
-        d = leer()
-        # la anotación de ESTE lanzamiento: nació después de lanzarlo (el pid
-        # no basta: en Mac el python del framework puede ser hijo del lanzado)
-        if d and d.get("navegador") is not None and (
-                int(d.get("pid") or 0) == proc.pid or float(d.get("desde") or 0) >= desde):
-            return "abierta" if d.get("navegador") else "sin_navegador"
-        if time.monotonic() >= fin:
-            return "tarde"
-        time.sleep(pausa)
-
-
 def _recoger(proc):
     """Que el proceso no quede zombi mientras este (el hub) siga vivo."""
     if proc.poll() is None:
         threading.Thread(target=proc.wait, name="web-recoger", daemon=True).start()
 
 
-def abrir_desde_hub(tope=ESPERA_HUB_S):
-    """Lo que hace el hub (en un hilo): lanza la página desprendida y mira cómo
-    terminó. Jamás levanta."""
-    t0 = time.time()
-    try:
-        proc = lanzar()
-    except Exception:
-        return "fallo"
-    try:
-        return esperar(proc, tope, desde=t0)
-    except Exception:
-        return "fallo"
-    finally:
-        _recoger(proc)
-
-
 # ── el relevo tras una actualización ─────────────────────────────────────────
-#: La línea que dice el hub cuando renovó la página (y `workspace update`).
-AVISO_RENOVADA = "Workspace se actualizó: reinicié la página"
+#: La línea que dice el hub cuando renovó el servidor (y `workspace update`).
+AVISO_RENOVADA = "Workspace se actualizó: reinicié su servidor local"
 
 
-def renovar(tope=ESPERA_HUB_S, abrir=None, dormir=time.sleep, reloj=time.monotonic):
-    """Si la página anotada corre el código de antes (una actualización) y no tiene nada a medio hacer, nace la de hoy
-    en su lugar: se lanza `front.py web --fondo` (el código nuevo), que bajo el candado apaga la vieja como «Apagar» y
-    se anota. `abrir`: abrir el navegador en la nueva (por omisión, si la vieja se abrió en él). Jamás prende una
-    página si no había ninguna, ni toca la de otra instalación. → (anotación, resultado): «al_dia» (ya corría la de
+def renovar(tope=ESPERA_HUB_S, dormir=time.sleep, reloj=time.monotonic):
+    """Si el servidor anotado corre el código de antes (una actualización) y no tiene nada a medio hacer, nace el de
+    hoy en su lugar: se lanza `front.py web --fondo` (el código nuevo), que bajo el candado apaga el viejo
+    (`/api/apagar`) y se anota. Jamás prende uno si no había ninguno, ni toca el de otra instalación. → (anotación, resultado): «al_dia» (ya corría la de
     hoy) · «renovada» · «ocupada» (tiene algo a medio hacer: se queda hasta que quede libre) · «ajena» (de otra copia
     de Workspace) · «sin» (no hay ninguna viva) · «tarde» · «fallo»."""
     d, como = vivo()
+    if reintentar_apagado_pendiente(d, como) == "apagado":
+        return d, "sin"         # el de antes que el chat del hub dejó atorado ya se fue: el hub (conectar) prende el de hoy
     if como == "vivo":
         return d, "al_dia"
     if como != "viejo":
@@ -821,7 +850,7 @@ def renovar(tope=ESPERA_HUB_S, abrir=None, dormir=time.sleep, reloj=time.monoton
     if ocupada(d) is not False:
         return d, "ocupada"
     try:
-        proc = lanzar(abrir=bool(d.get("navegador")) if abrir is None else bool(abrir))
+        proc = lanzar()
     except Exception:
         return d, "fallo"
     _recoger(proc)
@@ -833,15 +862,15 @@ def renovar(tope=ESPERA_HUB_S, abrir=None, dormir=time.sleep, reloj=time.monoton
             return n, "renovada"
         rc = proc.poll()
         if rc is not None and rc != 0:
-            if rc in (RC_REUSADA, RC_SIN_NAVEGADOR):       # al decidir ya tenía algo a medio hacer: se quedó
+            if rc == RC_REUSADA:                           # al decidir ya tenía algo a medio hacer: se quedó
                 return n or d, "ocupada"
             return n or d, "fallo"
     return d, "tarde"
 
 
 def tras_actualizar(tope=10.0):
-    """Lo que hace `workspace update` al traer código nuevo: renueva la página de esta instalación si corre la de
-    antes y está libre (si no hay ninguna, no prende otra). Falla-suave. → el resultado de renovar()."""
+    """Lo que hace `workspace update` al traer código nuevo: renueva el servidor de esta instalación si corre el de
+    antes y está libre (si no hay ninguno, no prende otro). Falla-suave. → el resultado de renovar()."""
     try:
         return renovar(tope=tope)[1]
     except Exception:

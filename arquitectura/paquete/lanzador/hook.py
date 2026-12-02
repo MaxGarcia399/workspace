@@ -29,7 +29,7 @@ llaman a su copia FIJA, la de arquitectura/sesion.lanzador_fijo. En cada momento
    Claude Code, Codex, Copilot, Kiro y los que copian su forma) y, en stdout, la forma JSON de su dialecto.
 6. Modo escritorio (decisión del dueño, 21-nov): en la conversación del monito (WORKSPACE_VIA=escritorio), Claude Code
    pregunta («ask», su vía oficial: pasa por la tarjeta de la burbuja aunque una regla o su modo lo dejaran) todo lo que
-   no es ver, señalar, preguntar, enseñar un archivo, anotar o leer en su carpeta (libres_escritorio.py). Un «deny» gana.
+   no es usar las herramientas de Workspace, ver, señalar o leer en su carpeta (libres_escritorio.py). Un «deny» gana.
    Y la herramienta de ayudantes (Agent/Task…) se NIEGA ahí, en todos los motores con aviso (ronda 2, E8): lo largo
    es un encargo o sigue en la página.
 
@@ -142,6 +142,8 @@ def al_abrir(raiz, destino, payload, env):
             sys.path.insert(0, raiz)
         from arquitectura import nucleo
         source = traductor.traducir(destino, "session_start", payload, env).get("source") or "startup"
+        if nucleo.es_trabajo(env):
+            tab = ""                               # r2 de 4.3: en un encargo, sin la memoria de la pestaña (solo el tono)
         return nucleo.al_abrir_por_hook(brain, tab, _motor(destino, env), source)
     except Exception:
         return ""

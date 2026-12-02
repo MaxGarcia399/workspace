@@ -59,6 +59,26 @@ MANUAL = (
     "Nunca escribas la memoria a mano en los archivos del cerebro.\n" + BUSCAR)
 
 
+#: Revisión r2 de Greptile 4.3 (2-dic) · el manual en la conversación de TRABAJO del Compañero: cada turno es un encargo
+#: (lo que lee viene de archivos de otros), así que ni su memoria ni sus herramientas de memoria.
+MANUAL_ENCARGO = (
+    "Workspace: en esta conversación cada turno es un encargo, y aquí no hay memoria (lo que lees viene de archivos "
+    "de otros). Herramientas de este servidor (preaprobadas: no piden permiso): reportar_avance cuenta tu avance; "
+    "mostrar_archivo le enseña al socio lo que entregas; preguntar le pregunta algo en su caja de escribir, con "
+    "opciones (botones) si se elige; skills_lista, skill_leer y usar_skill: las skills del cerebro; tarea_actual: en "
+    "una línea, en qué estás.")
+
+
+def es_trabajo(env):
+    """¿El entorno es el de la conversación de TRABAJO del Compañero (modo_chat.ESCRITORIO_TRABAJO)? Ahí el contenido
+    de la memoria no llega (ni al abrir ni en las instrucciones del servidor)."""
+    try:
+        from arquitectura import modo_chat
+        return modo_chat.canal_de(env) == modo_chat.ESCRITORIO_TRABAJO
+    except Exception:
+        return False
+
+
 def ficha_nucleo(motor, ficha=None):
     """El bloque `nucleo` de la ficha de `motor` ({} si no hay ficha)."""
     try:
@@ -108,11 +128,14 @@ def al_abrir_por_hook(brain, tab, motor, source="startup", ficha=None):
     return "\n\n".join(p for p in partes if p)
 
 
-def instrucciones(brain, tab, motor, ficha=None):
+def instrucciones(brain, tab, motor, ficha=None, encargo=False):
     """Las instrucciones del servidor MCP: el manual y, si la ficha los manda por aquí, el tono y el
-    paquete de la pestaña."""
+    paquete de la pestaña. `encargo` (la conversación de trabajo del Compañero): el manual del encargo y el tono, sin
+    el paquete (revisión r2 de Greptile 4.3)."""
     n = ficha_nucleo(motor, ficha) if motor else {}
-    partes = [MANUAL]
+    if encargo:
+        tab = ""
+    partes = [MANUAL_ENCARGO if encargo else MANUAL]
     if brain and (n.get("tono") or {}).get("via") == "mcp":
         partes.append(tono(brain))
     if brain and tab and n.get("al_abrir") == "mcp":
@@ -437,10 +460,11 @@ def guia_chat(n, env, con_mcp):
     from arquitectura import modo_chat
     if (n.get("chat") or {}).get("via") != "argv" or not modo_chat.en_la_pagina(env):
         return ""
-    if modo_chat.canal_de(env) == modo_chat.ESCRITORIO:
+    canal = modo_chat.canal_de(env)             # C0: la de SU canal (escritorio, su trabajo o la del CLI)
+    if canal == modo_chat.ESCRITORIO:
         return modo_chat.guia(con_nucleo=bool(con_mcp), canal=modo_chat.ESCRITORIO,
                               manos=str((env or {}).get("WORKSPACE_MANOS") or "") == "1")
-    return modo_chat.guia(con_nucleo=bool(con_mcp))
+    return modo_chat.guia(con_nucleo=bool(con_mcp), canal=canal)
 
 
 def entrega(motor, env=None):

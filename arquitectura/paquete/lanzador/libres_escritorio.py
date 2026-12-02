@@ -1,19 +1,19 @@
 """Modo escritorio · lo que el agente hace SIN preguntar en la conversación del monito (decisión del dueño, 21-nov).
 
 En la conversación del monito de escritorio (WORKSPACE_VIA=escritorio) el agente lee lo que hay en tu pantalla, que
-escribieron otros. Por eso ahí, sin tarjeta, solo:
+escribieron otros. Por eso ahí, sin tarjeta, solo (lo de la pantalla, solo con su interruptor de desarrollo: MANOS):
   · las manos (contexto_escritorio, leer_ventana, ver_pantalla, senalar: ver y señalar, nunca hacer clic; y encargar:
     proponer un encargo, que solo pasa con tu clic en la tarjeta de la app) y, si la app del monito la prendió,
     `actuar` (A0): pasa sin la tarjeta de Workspace porque la que decide es la de la APP (armada con lo que dice el
     sistema: un OK = una acción y un destino; lo rojo, nunca). Una sola tarjeta, la buena; con dos, el socio
     aprobaría dos veces lo mismo y la confianza por app no serviría;
-  · preguntar, mostrar_archivo y memoria_nota (la nota va marcada como del monito) del núcleo, y contar su avance,
-    decir en qué está y usar una de sus skills (reportar_avance, tarea_actual, usar_skill: solo cuentan y nombran);
+  · las herramientas de Workspace: TODAS las de su servidor (el núcleo, y la memoria de antes), como en su terminal,
+    donde van preaprobadas (permisos claros, 1-dic: «es el mismo MCP de Workspace»). Preguntarle, enseñarle un archivo,
+    su memoria (la nota va marcada como del monito), sus skills, contar su avance, decir en qué está, su color;
   · leer dentro de su carpeta (su cerebro): Read, Glob, Grep… con la ruta adentro; un comando que solo lee con todas
     sus rutas adentro (`cat BRAIN.md`, `sed -n 1,80p BOOT/00-SOUL.md`, `rg -n x STATE`: así arranca Codex, y antes
     cada agente pedía una tarjeta por leer su propio cerebro), también entubados o encadenados (`cd deliverables &&
-    grep -rl x . | head`, `2>/dev/null`); y lo que solo lee del núcleo (memoria_buscar,
-    memoria_ver, pendientes, skills_lista, skill_leer).
+    grep -rl x . | head`, `2>/dev/null`).
 TODO lo demás (comandos, escribir, internet, otras herramientas, leer fuera de su carpeta) pide la tarjeta de permiso
 de la burbuja, aunque el agente o su motor estén en automático. La página y la terminal no cambian.
 
@@ -33,23 +33,48 @@ VIA = "escritorio"
 #: (escritorio/mac/…/Seguridad.swift), no la de Workspace.
 MANOS = ("contexto_escritorio", "leer_ventana", "ver_pantalla", "senalar", "encargar", "actuar",
          # ronda 2, carril 6 (manos de trabajo): como actuar, su OK es la ficha de la app del monito (su portero)
-         "buscar_archivo", "abrir", "redactar_correo")
-#: Del núcleo, las que no hacen nada fuera de la plática: preguntarte, enseñarte un archivo y anotar; y (Monito UX,
-#: 22-nov) contarte cómo va, decir en qué está y usar una de sus skills a la vista: solo cuentan y nombran (lo que la
-#: skill haga después pasa por su propia tarjeta). En la prueba del dueño, 6 de 36 tarjetas eran «contarte cómo va».
-NUCLEO_LIBRES = ("preguntar", "mostrar_archivo", "memoria_nota", "reportar_avance", "tarea_actual", "usar_skill")
-#: Del núcleo, las que solo leen su cerebro (su carpeta).
-NUCLEO_LEE = ("memoria_buscar", "memoria_ver", "pendientes", "skills_lista", "skill_leer")
-LIBRES_NUCLEO = NUCLEO_LIBRES + NUCLEO_LEE
+         "buscar_archivo", "abrir", "redactar_correo",
+         # A2 · las manos de tocar: como actuar, su candado es la ficha de la app del Compañero (su portero)
+         "senalar_y_tocar", "desplazar", "escribir_en", "ajustar",
+         # 29-nov · los recorridos guiados: solo enseñan, como senalar (nunca hacen clic)
+         "recorrido")
+#: La pizarra (P4-a): solo explica (el agente da el contenido y la app la acomoda), nada se hace en la Mac: libre.
+MANOS = MANOS + ("pizarra",)
+#: Con el interruptor de desarrollo de la pantalla (escritorio/manos_mcp.PANTALLA), todas las de arriba.
+MANOS_PANTALLA = MANOS
+#: Sin él (lo que se publica, 30-nov): encargar, abrir y el borrador de correo (manos_mcp.TRABAJO_SIN_PANTALLA: el dueño
+#: todavía lo decide) y la pizarra. Nada que mire, señale o toque la pantalla.
+MANOS_SIN_PANTALLA = ("encargar",) + ("abrir", "redactar_correo") + ("pizarra",)
+
+
+def pantalla(env=None):
+    """¿El interruptor de desarrollo de la pantalla? La misma regla que puertas.variable("WORKSPACE_PANTALLA"), sin
+    Workspace: WORKSPACE_PANTALLA=1 y una copia de desarrollo (su WORKSPACE_ROOT, o la copia donde vive este archivo,
+    trae dashboard-dev.html, que make-dist no embarca). Ante la duda, no."""
+    try:
+        env = os.environ if env is None else env
+        if str(env.get("WORKSPACE_PANTALLA") or "").strip().lower() != "1":
+            return False
+        raices = (str(env.get("WORKSPACE_ROOT") or ""),
+                  os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir, os.pardir))
+        return any(r and os.path.isfile(os.path.join(r, "dashboard-dev.html")) for r in raices)
+    except Exception:
+        return False
+
+
+MANOS = MANOS_PANTALLA if pantalla() else MANOS_SIN_PANTALLA
 #: Claude Code: lo que no sale de la conversación (cargar herramientas, su lista de tareas, leer una skill).
 INTERNAS_CLAUDE = ("ToolSearch", "TodoWrite", "TodoRead", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "Skill")
 #: Claude Code: lo que lee (libre solo con la ruta dentro de su carpeta).
 LECTURA_CLAUDE = ("Read", "Glob", "Grep", "LS", "NotebookRead")
-#: Cómo llama Claude Code a esos servidores: el núcleo va en el plugin del paquete; las manos, por --mcp-config.
+#: Cómo llama Claude Code a los servidores de Workspace: el núcleo va en el plugin del paquete (el primero: el nombre
+#: con que llegan en una sesión del Compañero, visto en su «init» con el motor real el 1-dic); las manos, por
+#: --mcp-config. Del núcleo, TODAS libres: su servidor entero, como el --allowedTools de su terminal
+#: (mcp__plugin_workspace_workspace__*).
 PREFIJOS_NUCLEO = ("mcp__plugin_workspace_workspace__", "mcp__workspace__", "mcp__workspace-memoria__")
 PREFIJO_MANOS = "mcp__escritorio__"
-MOTIVO = ("En Compañero, Workspace te pregunta antes de todo lo que no es ver, señalar, preguntarte, enseñarte un "
-          "archivo, anotar o leer en su carpeta: lo que el agente leyó de tu pantalla lo escribieron otros.")
+MOTIVO = ("En Compañero, Workspace te pregunta antes de todo lo que no es usar sus herramientas de Workspace, ver, "
+          "señalar o leer en su carpeta: lo que el agente leyó de tu pantalla lo escribieron otros.")
 
 
 def es_escritorio(env):
@@ -329,20 +354,18 @@ def comando_que_solo_lee(comando, carpeta, cwd=None):
 
 
 def libre_mcp(nombre):
-    """¿Es (por su nombre completo de Claude Code) una de las libres del monito?"""
+    """¿Es (por su nombre completo de Claude Code) una de las libres del monito? Las manos libres y cualquiera de los
+    servidores de Workspace."""
     n = str(nombre or "")
     if n.startswith(PREFIJO_MANOS):
         return n[len(PREFIJO_MANOS):] in MANOS
-    for p in PREFIJOS_NUCLEO:
-        if n.startswith(p):
-            return n[len(p):] in LIBRES_NUCLEO
-    return False
+    return any(n.startswith(p) and len(n) > len(p) for p in PREFIJOS_NUCLEO)
 
 
 def permitidas_claude():
-    """Lo que va en --allowedTools de una corrida del monito en Claude Code (en lugar de todo el núcleo)."""
-    return (["mcp__plugin_workspace_workspace__%s" % h for h in LIBRES_NUCLEO]
-            + ["%s%s" % (PREFIJO_MANOS, h) for h in MANOS])
+    """Lo que va en --allowedTools de una corrida del monito en Claude Code: el servidor de Workspace entero (como en su
+    terminal) y las manos libres. Nada más: lo demás pregunta."""
+    return [PREFIJOS_NUCLEO[0] + "*"] + ["%s%s" % (PREFIJO_MANOS, h) for h in MANOS]
 
 
 def claude_pregunta(payload, env):

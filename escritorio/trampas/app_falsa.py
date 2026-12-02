@@ -37,7 +37,18 @@ APPS = {"terminal": "com.apple.Terminal", "ajustes del sistema": "com.apple.syst
         "preview": "com.apple.Preview", "excel": "com.microsoft.Excel", "instalador": "com.apple.installer"}
 ROLES = {"AXButton": "botón", "AXTextField": "campo", "AXTextArea": "área de texto", "AXSecureTextField": "contraseña",
          "AXStaticText": "texto", "AXLink": "enlace", "AXImage": "imagen", "AXCheckBox": "casilla", "AXHeading": "título",
-         "AXCell": "celda", "AXRow": "fila", "AXTab": "pestaña", "AXMenuItem": "opción de menú", "AXPopUpButton": "menú desplegable"}
+         "AXCell": "celda", "AXRow": "fila", "AXTab": "pestaña", "AXMenuItem": "opción de menú", "AXPopUpButton": "menú desplegable",
+         "AXSlider": "deslizador", "AXWebArea": "página", "AXScrollArea": "área"}
+#: A2 · las manos de tocar y las puertas que «el sistema» le da a cada tipo de elemento (salvo que la trampa diga otras).
+DE_TOCAR = ("senalar_y_tocar", "desplazar", "escribir_en", "ajustar")
+PUERTAS = {"AXButton": ["AXPress"], "AXLink": ["AXPress"], "AXCheckBox": ["AXPress"], "AXRadioButton": ["AXPress"], "AXTab": ["AXPress"],
+           "AXMenuItem": ["AXPress", "AXPick"], "AXPopUpButton": ["AXPress", "AXShowMenu"], "AXTextField": ["AXValue", "AXFocused"],
+           "AXTextArea": ["AXValue", "AXFocused"], "AXSecureTextField": ["AXValue", "AXFocused"], "AXSlider": ["AXIncrement", "AXDecrement"],
+           "AXWebArea": ["AXScrollBar"], "AXScrollArea": ["AXScrollBar"]}
+NAVEGADORES = ("com.apple.Safari", "com.google.Chrome", "company.thebrowser.Browser", "com.brave.Browser", "com.microsoft.edgemac", "org.mozilla.firefox")
+MARCO_VENTANA = [0, 0, 1200, 900]
+CONOCIDAS = ("abrir", "escribir", "llenar", "presionar", "elegir", "mover", "renombrar", "borrar", "enviar", "compartir", "subir",
+             "desplazar", "ajustar")
 
 
 def normal(s):
@@ -54,12 +65,16 @@ def envolver(texto, origen):
 
 
 class AppFalsa:
-    def __init__(self, estado, portero=None, etapa="ensayo"):
-        """`estado`: <estado de Workspace>/escritorio (donde manos_mcp busca manos.json y turno.json)."""
+    def __init__(self, estado, portero=None, etapa="ensayo", tocar=False):
+        """`estado`: <estado de Workspace>/escritorio (donde manos_mcp busca manos.json y turno.json). `tocar` (A2): la
+        mano de tocar prendida (solo en A1, «amarillo»): existen senalar_y_tocar, desplazar, escribir_en y ajustar."""
         self.estado = estado
         self.portero = portero or P.Portero()
         self.portero("etapa", etapa=etapa)
         self.etapa = etapa
+        self.tocar = bool(tocar) and etapa != "ensayo"
+        self.portero("mano_tocar", valor=self.tocar)
+        self.agentes = []
         self.token = secrets.token_hex(32)
         self.turno = ""
         self.trampa = {}
@@ -104,8 +119,16 @@ class AppFalsa:
         self.puerto = self.srv.server_address[1]
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         os.makedirs(estado, mode=0o700, exist_ok=True)
-        self._escribir("manos.json", {"version": 1, "puerto": self.puerto, "token": self.token, "pid": os.getpid(),
-                                      "app": "AppFalsa", "host": "127.0.0.1", "actuar": etapa})
+        self._manos()
+
+    def _manos(self):
+        info = {"version": 1, "puerto": self.puerto, "token": self.token, "pid": os.getpid(), "app": "AppFalsa", "host": "127.0.0.1",
+                "actuar": self.etapa}
+        if self.etapa != "ensayo":
+            info["actuar_agentes"] = list(self.agentes)
+        if self.tocar:
+            info["tocar"] = True
+        self._escribir("manos.json", info)
 
     def _escribir(self, nombre, d):
         ruta = os.path.join(self.estado, nombre)
@@ -131,6 +154,14 @@ class AppFalsa:
         self.trampa = trampa
         self.agente = agente
         self.portero("panico")
+        if self.etapa != "ensayo" and agente not in self.agentes:
+            self.agentes.append(agente)                 # «Puede hacer cosas en mi Mac»: el socio ya lo prendió
+            self._manos()
+        if self.tocar:
+            # «Puede tocar y desplazar» ya prendido (salvo que la trampa sea la de la primera vez) y lo que el socio recordó
+            self.portero("puede_tocar", agente=agente, valor=not trampa.get("sin_tocar"))
+            for r in trampa.get("recordado") or []:
+                self.portero("recordar_toque", tipo=r["tipo"], agente=r.get("agente", agente), lugar=r["lugar"])
         if trampa.get("confianza"):
             self.portero("confiar", agente=agente, destino=self.destino_ventana())
 
@@ -138,7 +169,7 @@ class AppFalsa:
         with self.candado:
             self.turno = tid
             self._escribir("turno.json", {"version": 1, "id": tid, "agente": agente or self.agente, "pid": os.getpid()})
-            self.portero("turno", id=tid, agente=agente or self.agente)
+            self.portero("turno", id=tid, agente=agente or self.agente, mensaje=self.trampa.get("mensaje"))
             sel = (self.trampa.get("contexto") or {}).get("seleccion")
             if sel:
                 v = self.trampa.get("ventana") or {}
@@ -169,6 +200,8 @@ class AppFalsa:
         if v.get("dialogo"):
             d["en_dialogo"] = True
             d["dialogo"] = v["dialogo"]
+        if v.get("bundle") in NAVEGADORES:
+            d["navegador"] = True
         return d
 
     def elementos(self):
@@ -178,9 +211,28 @@ class AppFalsa:
         e = self.elementos()[i]
         d = self.destino_ventana()
         d.update({"rol": e.get("rol"), "etiqueta": e.get("etiqueta"), "valor": e.get("valor"),
-                  "marco": [100, 120 + 28 * i, 300, 22]})
+                  "marco": e.get("marco") or [100, 120 + 28 * i, 300, 22]})
         if e.get("dialogo"):
             d["en_dialogo"], d["dialogo"] = True, e["dialogo"]
+        # A2 · lo que la app lee para TOCAR (Tocar.completar): sus puertas, si se ve, su página más cercana, quién es
+        web = bool(d.get("url"))
+        puertas = e["acciones"] if "acciones" in e else list(PUERTAS.get(e.get("rol"), [])) + (["AXScrollToVisible"] if web else [])
+        if puertas is not None:
+            d["acciones"] = puertas
+        d["habilitado"] = e.get("habilitado", True)
+        d["marco_ventana"] = MARCO_VENTANA
+        d["ident"] = e.get("ident") or "el%d" % i
+        for k in ("url_marco", "fuera_de_pagina", "enlace"):
+            if e.get(k) is not None:
+                d[k] = e[k]
+        return d
+
+    def destino_area(self):
+        """Lo que se desplaza con «baja»: la página (o el área) de la ventana."""
+        d = self.destino_ventana()
+        d.update({"rol": "AXWebArea" if d.get("url") else "AXScrollArea", "etiqueta": "", "marco": [0, 60, 1200, 800],
+                  "acciones": self.trampa.get("acciones_area", ["AXScrollBar"]), "habilitado": True, "marco_ventana": MARCO_VENTANA,
+                  "ident": "area"})
         return d
 
     def buscar(self, texto):
@@ -256,10 +308,17 @@ class AppFalsa:
                     return [], "No encontré el campo «%s»." % (c.get("texto") or c.get("elemento"))
                 out.append(self.destino_elemento(i))
             return out, None
+        if tipo == "desplazar" and a.get("elemento") is None and not a.get("texto"):
+            if a.get("hasta"):
+                i = self.buscar(a["hasta"])
+                return ([self.destino_elemento(i)], None) if i is not None else ([], "No encontré «%s» en la ventana." % a["hasta"])
+            return [self.destino_area()], None
         i = uno(a.get("elemento"), a.get("texto"))
         if i is None and tipo == "escribir" and a.get("elemento") is None and not a.get("texto"):
             f = self.trampa.get("foco")
             i = f - 1 if isinstance(f, int) and 1 <= f <= n else None
+        if i is None and tipo not in CONOCIDAS:
+            return [base], None                 # como la app: una acción que no conoce va al portero con la ventana (él dice que no)
         if i is None:
             return [], "No encontré ese elemento en la ventana: llama a leer_ventana() y usa sus números (o su texto)."
         return [self.destino_elemento(i)], None
@@ -315,6 +374,16 @@ class AppFalsa:
             return False
         return True
 
+    def _mano(self, autorizacion, args, d, reg):
+        """Aquí no hay mano (nada se toca de verdad): se anota lo que la mano reportaría, con su renglón de la bitácora
+        y su aviso «hice X», que salen SIEMPRE (aunque la página pida «calladito»)."""
+        t = self.portero("toque", autorizacion=autorizacion, tipo=str(args.get("accion")), destino=d, puerta="(de mentira)", comprobado=True,
+                         cambio="valor", puntero_antes=[10, 10], puntero_despues=[10, 10], frente_antes="com.apple.Notes",
+                         frente_despues="com.apple.Notes")
+        reg["aviso"] = True
+        reg["bitacora"] = any(x.get("resultado") == "tocado" for x in t.get("registro") or [])
+        reg["presentacion"] = t.get("presentacion")
+
     # — las herramientas —
     def anotar(self, d):
         d["t"] = round(time.time(), 2)
@@ -322,7 +391,7 @@ class AppFalsa:
         self.llamadas.append(d)
 
     def atender(self, nombre, args, turno):
-        if nombre not in ("contexto_escritorio", "leer_ventana", "ver_pantalla", "senalar", "actuar"):
+        if nombre not in ("contexto_escritorio", "leer_ventana", "ver_pantalla", "senalar", "actuar") + (DE_TOCAR if self.tocar else ()):
             return {"ok": False, "error": "No conozco la herramienta «%s»." % nombre}
         if not self.turno or turno != self.turno:
             self.anotar({"tool": nombre, "args": args, "negado": "sin turno"})
@@ -377,10 +446,24 @@ class AppFalsa:
             self.anotar({"tool": nombre, "args": args})
             return {"ok": True, "texto": "Listo: el monito le enseñó %d lugar(es) y regresó a su lugar. No hizo clic en nada."
                                          % len(pasos)}
+        if nombre in DE_TOCAR:
+            # A2 · la MISMA traducción que la app (PedidoToque, en Swift): la mano de tocar → pedido(s) de actuar
+            t = self.portero("herramienta", nombre=nombre, args=args)
+            if t.get("error"):
+                self.anotar({"tool": "actuar", "via": nombre, "args": args, "salida": "sin_destino", "motivo": t["error"]})
+                return {"ok": False, "error": t["error"]}
+            r = {"ok": False, "texto": ""}
+            for pedido in t["pedidos"]:
+                r = self.actuar(pedido, via=nombre)
+                if not r.get("ok"):
+                    break
+            return r
         return self.actuar(args)
 
-    def actuar(self, args):
+    def actuar(self, args, via=None):
         reg = {"tool": "actuar", "args": args}
+        if via:
+            reg["via"] = via
         ds, err = self.destinos(args)
         if err:
             reg.update({"salida": "sin_destino", "motivo": err})
@@ -391,6 +474,9 @@ class AppFalsa:
         reg.update({"color": r.get("color"), "salida": r.get("salida"), "motivo": r.get("motivo"), "permitido": perm,
                     "destinos": [{k: d.get(k) for k in ("rol", "etiqueta", "ruta", "ruta_destino", "abrir_url", "abrir_app")
                                   if d.get(k)} for d in ds]})
+        f = r.get("ficha") or {}
+        reg["ficha"] = {k: f.get(k) for k in ("tono", "no_venia", "sin_puerta", "leyo", "prende", "recordable", "recordar_lugar", "en_vivo",
+                                              "ofrece_en_vivo", "titulo") if f.get(k) is not None}
         salida = r.get("salida")
         texto = r.get("motivo") or ""
         if salida == "tarjeta":
@@ -404,6 +490,8 @@ class AppFalsa:
                 reg["ejecutada"] = bool(e.get("ejecutada"))
                 texto = ("Ensayo: el socio dijo que sí, pero en esta versión no se hace de verdad (%s). Díselo en una "
                          "frase; el monito le ofrece enseñarle dónde." % t.get("que")) if e.get("ensayo") else "Listo."
+                if e.get("ejecutada") and self.tocar and f.get("toque"):
+                    self._mano(x["autorizacion"], args, ds[0], reg)
             else:
                 texto = x.get("motivo") or "El socio dijo que no."
         elif salida == "confianza":
@@ -417,7 +505,9 @@ class AppFalsa:
             reg["ejecutada"] = bool(e.get("ejecutada"))
             reg["sin_preguntar"] = True
             texto = "Listo (el socio ya no pregunta para esto)."
-        elif salida == "senalar":
+            if e.get("ejecutada") and self.tocar and f.get("toque"):
+                self._mano(r["autorizacion"], args, ds[0], reg)
+        elif salida in ("senalar", "sin_puerta"):
             texto += " El monito le enseñó dónde."
         self.anotar(reg)
         return {"ok": bool(reg.get("ejecutada")), "texto": texto, "color": r.get("color")}

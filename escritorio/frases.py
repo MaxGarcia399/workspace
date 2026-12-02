@@ -62,6 +62,9 @@ MANOS = {
     "buscar_archivo": ("buscar un archivo tuyo por su nombre", "Buscando el archivo"),
     "abrir": ("abrir un documento tuyo (con tu OK)", "Esperando tu OK para abrirlo"),
     "redactar_correo": ("prepararte un borrador de correo (no lo envía)", "Preparando el borrador"),
+    # 29-nov · los recorridos guiados
+    "recorrido": ("enseñarte cómo se hace algo, paso a paso", "Enseñándote paso a paso"),
+    "pizarra": ("explicártelo en una pizarra", "Explicándotelo en una pizarra"),
 }
 #: Lo de adentro del motor que no hace nada fuera de la plática.
 INTERNAS = {"ToolSearch": ("preparar sus herramientas", ""), "TodoWrite": ("ordenar sus pasos", "Ordenando sus pasos"),

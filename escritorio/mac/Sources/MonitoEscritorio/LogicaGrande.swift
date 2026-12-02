@@ -71,7 +71,8 @@ enum OpsGrande {
     }
 
     static let propias: Set<String> = ["listo", "grande", "grande_asa", "grande_estado", "zonas_arrastre", "guion_log", "guion_foto", "guion_tamano"]
-    static let ajenas: Set<String> = ["zonas", "barra", "llamar", "arrastrar", "mudanza", "medir", "volver"]
+    /// (30-nov: «pide» y «toques» los decide solo la burbuja: la ventana no pide fichas ni cuenta toques)
+    static let ajenas: Set<String> = ["zonas", "barra", "llamar", "arrastrar", "mudanza", "medir", "volver", "pide", "toques"]
 
     static func destino(_ op: String) -> Dueno {
         if propias.contains(op) { return .ventana }
@@ -103,7 +104,7 @@ enum OpsGrande {
 /// Compañero solo traía la ventana al frente; no había forma de guardarlo todo con el mismo comando que lo abrió.
 enum Compa {
     enum Gesto: CaseIterable, Hashable {
-        /// ⌥ Espacio (un toque; mantenerlo es hablar).
+        /// ⌥ Espacio (un toque; mantenerlo es lo mismo: hablar es ⌥ ⌘).
         case atajo
         /// Un clic en el Compañero, sin arrastrarlo.
         case clicMonito
@@ -218,5 +219,161 @@ enum Navegacion {
 
     static func delCanal(_ origen: URL?, propia: URL, marcoPrincipal: Bool) -> Bool {
         marcoPrincipal && esLaPropia(origen, propia)
+    }
+}
+
+/// Un archivo del estado del Compañero, escrito de un golpe: un temporal (0600) en la MISMA carpeta y `rename`, que es
+/// atómico (lo mismo que `os.replace` en Python). Quien lo lea ve el de antes o el nuevo, nunca uno a medias; si algo
+/// falla, el temporal no se queda. → true si quedó.
+enum DeUnGolpe {
+    static func escribir(_ datos: Data, en ruta: String) -> Bool {
+        let carpeta = (ruta as NSString).deletingLastPathComponent
+        let nombre = (ruta as NSString).lastPathComponent
+        try? FileManager.default.createDirectory(atPath: carpeta, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        var plantilla = Array(((carpeta as NSString).appendingPathComponent("." + nombre + ".XXXXXX.tmp")).utf8CString)
+        let fd = plantilla.withUnsafeMutableBufferPointer { p in mkstemps(p.baseAddress!, 4) }      // (mkstemps: ya es 0600)
+        guard fd >= 0 else { return false }
+        let tmp = plantilla.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
+        var bien = datos.withUnsafeBytes { b -> Bool in
+            var hecho = 0
+            while hecho < b.count {
+                let n = write(fd, b.baseAddress!.advanced(by: hecho), b.count - hecho)
+                if n <= 0 { return false }
+                hecho += n
+            }
+            return true
+        }
+        if close(fd) != 0 { bien = false }
+        if bien { bien = rename(tmp, ruta) == 0 }
+        if !bien { unlink(tmp) }
+        return bien
+    }
+}
+
+/// C3 · si la bolita se ve o no. Un solo archivo, <estado>/escritorio/visible.json = {"cambio": ISO-8601, "visible":
+/// bool}: lo escriben `abrir.py mostrar|ocultar`, el botón del hub y esta app (cuando ⌥ Espacio o «Llamar» la vuelven a
+/// mostrar); gana la última escritura. La app lo lee al arrancar y lo vigila (cada segundo) y lo aplica. Si la app no
+/// corre, el hub dice «apagado» (por su app.pid). Aquí, lo que se prueba suelto: leerlo, escribirlo y cuándo aplicarlo.
+enum BolitaVisible {
+    static let archivo = "visible.json"
+    /// Cada cuánto se mira el archivo (lo que escribe el hub se ve en menos de un segundo).
+    static let cada: TimeInterval = 1
+
+    /// Lo que dice el archivo.
+    struct Marca: Equatable {
+        var visible: Bool
+        var cambio: String
+    }
+
+    /// El archivo → su marca, o nil (no hay, no se entiende, o `visible` no es true/false: un 1 no cuenta).
+    static func leer(_ d: Data?) -> Marca? {
+        guard let d = d, let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
+              let n = o["visible"] as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else { return nil }
+        return Marca(visible: n.boolValue, cambio: (o["cambio"] as? String) ?? "")
+    }
+
+    /// ¿Hay algo que aplicar? Solo si lo leído es otra marca que la última que se vio (o que escribió esta app): así lo
+    /// que la app escribe no se le vuelve a aplicar, y lo que escribe el hub se aplica una vez. → visible u oculta, o nil.
+    static func aplicar(_ leido: Marca?, ultima: Marca?) -> Bool? {
+        guard let l = leido, l != ultima else { return nil }
+        return l.visible
+    }
+
+    /// La hora de ahora como la escribe Python (`isoformat(timespec="seconds")`, con su zona): 2026-11-28T12:34:56-06:00.
+    static func ahora(_ t: Date = Date(), zona: TimeZone = .current) -> String {
+        let f = ISO8601DateFormatter()
+        f.timeZone = zona
+        f.formatOptions = [.withInternetDateTime]
+        return f.string(from: t)
+    }
+
+    /// Lo que se escribe (las mismas llaves que escribe visible.py, ordenadas).
+    static func datos(_ m: Marca) -> Data {
+        (try? JSONSerialization.data(withJSONObject: ["cambio": m.cambio, "visible": m.visible], options: [.sortedKeys])) ?? Data()
+    }
+
+    /// visible.json de un golpe (0600). → la marca escrita, o nil si no se pudo.
+    static func escribir(_ visible: Bool, carpeta: String, cambio: String = BolitaVisible.ahora()) -> Marca? {
+        let m = Marca(visible: visible, cambio: cambio)
+        return DeUnGolpe.escribir(datos(m), en: (carpeta as NSString).appendingPathComponent(archivo)) ? m : nil
+    }
+}
+
+/// C4 · los borradores del Compañero: uno por (agente, canal, conversación), con su versión (gana la más nueva). La
+/// burbuja y la ventana grande son dos páginas: lo que escribes en una (op «borrador», a los 300 ms) la app lo guarda en
+/// <estado>/escritorio/borradores.json (0600, en texto plano como los historiales) y se lo da a la otra
+/// (`WSM.borrador`); al cargar, cada página recibe todos (`WSM.borradores`). Sin adjuntos: solo el texto. Es LOCAL:
+/// nunca va al puente ni a Workspace.
+enum Borradores {
+    static let archivo = "borradores.json"
+    /// Lo más largo que se guarda (lo mismo que la página: MAX_BORR).
+    static let maxTexto = 20000
+    /// Cuántos se guardan, a lo más (los más viejos se van).
+    static let maxCuantos = 200
+
+    struct Uno: Equatable {
+        var agente: String
+        var canal: String
+        var conv: String
+        var texto: String
+        var v: Double
+
+        var clave: String { Borradores.clave(agente, canal, conv) }
+        /// Para la página (WSM.borrador) y para el archivo: solo texto, ningún adjunto.
+        var json: [String: Any] { ["agente": agente, "canal": canal, "conv": conv, "texto": texto, "v": v] }
+    }
+
+    static func clave(_ agente: String, _ canal: String, _ conv: String) -> String { [agente, canal, conv].joined(separator: "|") }
+
+    private static func texto(_ x: Any?, _ tope: Int) -> String? {
+        guard let s = x as? String else { return x == nil || x is NSNull ? "" : nil }
+        return String(s.prefix(tope))
+    }
+
+    /// Lo que manda una página (o lo guardado) → el borrador, o nil si viene mal (sin agente, sin versión, otra cosa que
+    /// texto). Lo que no es del borrador (adjuntos, lo que sea) no se toma.
+    static func de(_ d: [String: Any]) -> Uno? {
+        guard let a = texto(d["agente"], 80), !a.isEmpty, let c = texto(d["canal"], 40), let k = texto(d["conv"], 120),
+              let t = texto(d["texto"], maxTexto), let n = d["v"] as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
+              n.doubleValue.isFinite, n.doubleValue > 0 else { return nil }
+        return Uno(agente: a, canal: c.isEmpty ? "escritorio" : c, conv: k, texto: t, v: n.doubleValue)
+    }
+
+    /// Lo pone si es más nuevo que el que había con su llave. → true si ganó (hay que guardarlo y dárselo a la otra página).
+    static func poner(_ b: Uno, en todos: inout [String: Uno]) -> Bool {
+        if let antes = todos[b.clave], antes.v >= b.v { return false }
+        todos[b.clave] = b
+        return true
+    }
+
+    /// Lo que se guarda: los que tienen texto (uno vacío ya no dice nada al volver a abrir), los más nuevos.
+    static func paraGuardar(_ todos: [String: Uno]) -> [Uno] {
+        Array(todos.values.filter { !$0.texto.isEmpty }.sorted { $0.v > $1.v }.prefix(maxCuantos))
+    }
+
+    static func datos(_ todos: [String: Uno]) -> Data {
+        let o: [String: Any] = ["borradores": paraGuardar(todos).map { $0.json }]
+        return (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])) ?? Data()
+    }
+
+    /// borradores.json → todos (lo que venga mal se salta).
+    static func leer(_ d: Data?) -> [String: Uno] {
+        guard let d = d, let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
+              let l = o["borradores"] as? [Any] else { return [:] }
+        var todos: [String: Uno] = [:]
+        for x in l.prefix(maxCuantos * 2) { if let dic = x as? [String: Any], let b = de(dic) { _ = poner(b, en: &todos) } }
+        return todos
+    }
+
+    /// JS para una página: WSM.borrador(<uno>) o WSM.borradores([…]) (nada del texto se interpreta: va como JSON).
+    static func js(_ b: Uno) -> String { "typeof WSM!=='undefined'&&WSM.borrador&&WSM.borrador(\(json(b.json)))" }
+    static func js(_ todos: [String: Uno]) -> String? {
+        let l = paraGuardar(todos)
+        if l.isEmpty { return nil }
+        return "typeof WSM!=='undefined'&&WSM.borradores&&WSM.borradores(\(json(l.map { $0.json })))"
+    }
+
+    private static func json(_ o: Any) -> String {
+        (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])).flatMap { String(data: $0, encoding: .utf8) } ?? "null"
     }
 }

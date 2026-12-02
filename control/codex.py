@@ -206,15 +206,15 @@ class Codex(Conector):
         contenido = None if p.get("mode") == "url" else contenido_por_defecto(p.get("requestedSchema"))
         if contenido is None:
             return {"action": "decline"}
+        if servidor == SERVIDOR_NUCLEO:
+            # también en el Compañero (permisos claros, 1-dic): todas las del núcleo, como en la página
+            return {"action": "accept", "content": contenido}
         try:
             from control import propias
-            if servidor == SERVIDOR_NUCLEO and (not self.en_escritorio() or propias.de_nucleo_libre_codex(mensaje)):
-                return {"action": "accept", "content": contenido}
             if propias.de_manos(servidor, mensaje):     # modo escritorio: las manos de ver y señalar, libres
                 return {"action": "accept", "content": contenido}
         except Exception:
-            if servidor == SERVIDOR_NUCLEO and not self.en_escritorio():
-                return {"action": "accept", "content": contenido}
+            pass
         d = self._esperar_permiso(str(campo(p, "elicitationId", defecto="") or "mcp-" + servidor), "herramienta MCP",
                                   corto("%s: %s" % (servidor, mensaje)))
         return {"action": "accept", "content": contenido} if d in ("permitir", "permitir_siempre") \

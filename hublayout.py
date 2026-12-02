@@ -543,7 +543,6 @@ _PIN_CORTO = {"ui.background": "fondo", "ui.theme": "tema",
               "ui.brightness": "brillo", "ui.redlight": "luz roja",
               "ui.un_color": "un color", "ui.tema_herdr": "seguir a herdr",
               "ui.autostart": "auto-abrir",
-              "ui.navegador_al_iniciar": "navegador al iniciar",
               "latido.mode": "latido",
               "ui.split": "split", "ui.anim": "animación"}
 # clave i18n paralela por setting (misma palabra, traducible)
@@ -553,7 +552,6 @@ _PIN_I18N = {"ui.background": "hub.pin.background", "ui.theme": "hub.pin.theme",
              "ui.un_color": "hub.pin.un_color",
              "ui.tema_herdr": "hub.pin.tema_herdr",
              "ui.autostart": "hub.pin.autostart",
-             "ui.navegador_al_iniciar": "hub.pin.navegador",
              "latido.mode": "hub.pin.heartbeat",
              "ui.split": "hub.pin.split", "ui.anim": "hub.pin.anim"}
 
@@ -575,9 +573,9 @@ _PIN_I18N = {"ui.background": "hub.pin.background", "ui.theme": "hub.pin.theme",
 #            Enter entra · Esc regresa · escribe para buscar
 #
 # Debajo de Idioma pueden ir FILAS EXTRA que aporta front en data["extras"]:
-# «otra máquina» (del dev: maquinas_dev, que no viaja a clientes) y «Workspace
-# en el navegador» (la página local; también vive en Menú — la búsqueda la
-# muestra una sola vez). Sin esa clave la raíz es exactamente la de arriba.
+# «otra máquina» (del dev: maquinas_dev, que no viaja a clientes; la de «Workspace
+# en el navegador» se fue con la página en el plan v3). Sin esa clave la raíz es
+# exactamente la de arriba.
 #
 # Enter en un agente lo lanza (lo de siempre); en una fila `›` entra: la MISMA
 # caja muestra ese submenú (las entradas de siempre del menú, los pins de
@@ -741,7 +739,7 @@ def lanzador_items(data, level=None, q=""):
         out.append(deci)
     out += [s for s in subs if qn in _lz_norm(s["label"])]
     ya_deci = any(it.get("kind") == "deci" for it in out)
-    # una opción del Menú que ya salió como fila extra (la página local) no se repite
+    # una opción del Menú que ya salió como fila extra no se repite
     ya_extra = {it.get("token") for it in out if it.get("kind") == "extra"}
     for g in lanzador_subs():                    # búsqueda GLOBAL
         for it in _lz_sub_items(data, g):

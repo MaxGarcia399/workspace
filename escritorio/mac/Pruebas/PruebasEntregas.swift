@@ -115,6 +115,13 @@ func recado() {
                               plantilla: "minuta", archivo: nil, nivel: "auto", motor: "Claude Code", acotado: true, leyo: false)
     igual(t["editable"] as? Bool, true, "la tarjeta deja editar lo que se encarga")
     igual(t["pedido_completo"] as? String, "hazme la minuta\nla del martes", "con todo el recado, en renglones")
+    // revisión r2 (1.3): lo que corregiste en la tarjeta, al pasar a su ficha; vacío, de vuelta al original
+    igual(Recado.corregido("  la del martes, con pendientes  ", original: "hazme la minuta"), "la del martes, con pendientes",
+          "lo corregido, sin espacios de más")
+    igual(Recado.corregido("hazme la minuta", original: "hazme la minuta"), "hazme la minuta", "volver al original también vale")
+    igual(Recado.corregido("   ", original: "hazme la minuta"), "hazme la minuta", "vacío: el original")
+    igual(Recado.corregido(nil, original: "hazme la minuta"), "hazme la minuta", "sin texto: el original")
+    igual(Recado.corregido(String(repeating: "x", count: 5000), original: "o").count, Recado.tope, "con su tope")
 }
 
 func decision() {
@@ -122,6 +129,8 @@ func decision() {
     verdad(Decision.texto("aqui").contains("aquí, corto"), "mejor aquí")
     verdad(Decision.texto("no").contains("dijo que no"), "no")
     verdad(Decision.texto("tiempo").contains("todavía no decide"), "sin decidir")
+    verdad(Decision.texto("tiempo").contains("ficha") && Decision.texto("tiempo").contains("No lo hagas tú"),
+           "30-nov · venció: el agente sabe que quedó en su ficha (nada se abrió) y que no lo haga él")
 }
 
 func documento() {
@@ -163,9 +172,49 @@ func resultados() {
     igual(Resultado.pizarra, "com.workspace.monito.ensayo", "en ensayo se copia a una pizarra propia, no a la tuya")
 }
 
+/// 1-dic · un cambio pedido en la plática (encargar con base) y el origen de lo que sale de una tarjeta de la app.
+func cambio() {
+    let b = Propuesta.Base.de(["base": "deliverables/a/Avance_v1.pptx", "base_nombre": "Avance_v1.pptx", "base_v": 2])
+    igual(b, Propuesta.Base(ruta: "deliverables/a/Avance_v1.pptx", nombre: "Avance_v1.pptx", v: 2), "la base que mandan las manos")
+    verdad(Propuesta.Base.de(["base": "deliverables/a/A.md"]) == nil, "sin su nombre ni su versión, no hay base")
+    verdad(Propuesta.Base.de(["base": "", "base_nombre": "A.md", "base_v": 2]) == nil, "sin ruta, no hay base")
+    verdad(Propuesta.Base.de(["base": "a\u{0}b", "base_nombre": "A.md", "base_v": 2]) == nil, "con un nulo, no")
+    verdad(Propuesta.Base.de(["base": "d/A.md", "base_nombre": "A.md", "base_v": 1]) == nil, "la que sigue es v2 o más")
+    let t = Propuesta.tarjeta(id: "p1", agente: "luna", nombre: "Luna", pedido: "hazlo más corto", titulo: "Avance",
+                              plantilla: "", archivo: nil, nivel: "auto", motor: "Codex", acotado: true, leyo: false, base: b)
+    igual(t["cab"] as? String, "Cambio · con tu OK", "la cabecera de un cambio")
+    verdad(((t["quien"] as? String) ?? "").hasPrefix("Cambiar «Avance_v1.pptx» → v2"), "dice qué cambia y a qué versión")
+    let filas = (t["filas"] as? [[String]]) ?? []
+    igual(filas.first?[0], "Cambia", "primero lo que cambia")
+    igual(filas.last?[1], "v2, junto a la anterior", "y dónde queda")
+    igual(t["base"] as? String, "deliverables/a/Avance_v1.pptx", "la burbuja la junta con su tarjeta")
+    igual(t["v"] as? Int, 2, "su versión")
+    let sin = Propuesta.tarjeta(id: "p2", agente: "luna", nombre: "Luna", pedido: "x", titulo: "", plantilla: "",
+                                archivo: nil, nivel: "auto", leyo: false)
+    igual(sin["cab"] as? String, "Encargo · con tu OK", "sin base, un encargo de siempre")
+    verdad(sin["base"] == nil, "sin base no hay base")
+    // lo que sale con tu clic lleva su origen (sin él, el puente no lo mandaba) y, si es un cambio, su base marcada
+    let op = Propuesta.opEncargar(agente: "luna", pedido: "hazlo más corto", ref: "p1", titulo: "Avance", plantilla: "",
+                                  base: b, marcadas: ["internet", "rm"])
+    igual(op["origen_conv"] as? [String: String], ["canal": "escritorio", "agente": "luna", "conv": ""], "su origen")
+    igual(op["base"] as? String, "deliverables/a/Avance_v1.pptx", "su base")
+    igual(op["base_platica"] as? Bool, true, "marcada: la propuso el agente")
+    igual(op["internet"] as? Bool, true, "lo que marcaste")
+    // Greptile 4.4 · lo que dejaste sin marcar también viaja (un «no»): con base, la página ya no lo hereda
+    igual(op["comandos"] as? Bool, false, "comandos: no lo marcaste")
+    igual(op["como_pagina"] as? Bool, false, "como su página: no lo marcaste")
+    verdad(op["rm"] == nil && op["plantilla"] == nil, "nada más")
+    let op2 = Propuesta.opEncargar(agente: "luna", pedido: "x", ref: "p2", titulo: "", plantilla: "minuta", base: nil, marcadas: [])
+    verdad(op2["base"] == nil && op2["base_platica"] == nil && op2["origen_conv"] != nil, "sin base, con origen")
+    verdad(op2["comandos"] as? Bool == false && op2["internet"] as? Bool == false && op2["como_pagina"] as? Bool == false,
+           "las tres casillas, siempre")
+    verdad(Decision.texto("encargar", base: "Avance_v1.pptx").contains("junto a la anterior"), "al agente: la v2 junto a la v1")
+}
+
 @main
 struct Pruebas {
     static func main() {
+        cambio()
         zonas()
         umbral()
         plantillas()

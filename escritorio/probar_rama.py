@@ -5,6 +5,11 @@ página que ya tienes abierta ni su código.
     python3 escritorio/probar_rama.py            abre la página de esta copia (otro puerto) y el monito de esta copia
     python3 escritorio/probar_rama.py --actuar-ensayo   lo mismo, con `actuar` en ensayo (A0: la tarjeta de OK de la app;
                                                  nada se hace de verdad). De fábrica, apagado (S3-a)
+    python3 escritorio/probar_rama.py --pantalla  lo mismo, con las manos de pantalla (ver, leer y señalar la pantalla,
+                                                 los recorridos y la mano de tocar), que lo que se publica trae
+                                                 apagadas: la app con su bandera PANTALLA_MANOS (otra compilación, en
+                                                 su propia carpeta) y la página con WORKSPACE_PANTALLA=1. Pide
+                                                 Accesibilidad (y Grabación de pantalla, si la prendes en su menú)
     python3 escritorio/probar_rama.py cerrar     cierra los dos (y nada más)
     python3 escritorio/probar_rama.py estado     dice qué está abierto
 
@@ -46,6 +51,8 @@ from escritorio import abrir as A  # noqa: E402
 
 #: Lo que la app hereda para hablar solo con la página de esta copia.
 VAR_PAGINA = "WORKSPACE_ESCRITORIO_PAGINA"
+#: El interruptor de desarrollo de las manos de pantalla (puertas.INTERRUPTORES), para la página de esta copia.
+VAR_PANTALLA = "WORKSPACE_PANTALLA"
 
 
 def carpeta():
@@ -94,8 +101,10 @@ def _es_pagina_rama(pid):
         return False
 
 
-def prender_pagina(popen=subprocess.Popen, tope=30.0):
-    """La página de esta copia, aparte (escritorio/pagina_rama.py): otro puerto, tu estado, sin servidor.json."""
+def prender_pagina(popen=subprocess.Popen, tope=30.0, pantalla=False):
+    """La página de esta copia, aparte (escritorio/pagina_rama.py): otro puerto, tu estado, sin servidor.json.
+    `pantalla`: con el interruptor de las manos de pantalla (WORKSPACE_PANTALLA=1: escritorio/manos_mcp.PANTALLA). Si ya
+    estaba prendida, se queda como estaba (para cambiarlo: «cerrar» y abrir otra vez)."""
     d = leer_pagina()
     if d:
         return d
@@ -108,8 +117,11 @@ def prender_pagina(popen=subprocess.Popen, tope=30.0):
     from escritorio import cliente as C
     # sin la identidad de la terminal que lo corre (su panel de herdr, su pestaña, su sesión): con ella, la primera
     # corrida del monito registraba ese panel como su terminal y la página se negaba a escribir
+    env = dict(C.entorno_limpio(), WORKSPACE_ROOT=RAIZ)
+    if pantalla:
+        env[VAR_PANTALLA] = "1"                               # solo vale en una copia de desarrollo (puertas.variable)
     popen([sys.executable, os.path.join(AQUI, "pagina_rama.py"), ruta_pagina()], cwd=RAIZ, stdin=subprocess.DEVNULL,
-          stdout=log, stderr=log, start_new_session=True, env=dict(C.entorno_limpio(), WORKSPACE_ROOT=RAIZ))
+          stdout=log, stderr=log, start_new_session=True, env=env)
     fin = time.monotonic() + tope
     while time.monotonic() < fin:
         d = leer_pagina()
@@ -119,7 +131,7 @@ def prender_pagina(popen=subprocess.Popen, tope=30.0):
     return None
 
 
-def abrir(cerrar_el_abierto=False, salida=sys.stdout, actuar=""):
+def abrir(cerrar_el_abierto=False, salida=sys.stdout, actuar="", pantalla=False):
     if sys.platform != "darwin":
         salida.write(A.SIN_MAC + "\n")
         return 2
@@ -130,7 +142,11 @@ def abrir(cerrar_el_abierto=False, salida=sys.stdout, actuar=""):
         return 1
     if pid:
         A.cerrar(salida=salida)
-    d = prender_pagina()
+    if pantalla and leer_pagina():
+        salida.write("La página de esta copia ya estaba prendida y se queda como estaba: para que tus agentes tengan las "
+                     "manos de pantalla, ciérrala antes («python3 %s cerrar») y vuelve a correr esto con --pantalla.\n"
+                     % os.path.abspath(__file__))
+    d = prender_pagina(pantalla=pantalla)
     if not d:
         salida.write("No pude prender la página de esta copia (mira %s).\n" % os.path.join(carpeta(), "pagina.log"))
         return 1
@@ -142,9 +158,12 @@ def abrir(cerrar_el_abierto=False, salida=sys.stdout, actuar=""):
     quitar_la_de_antes(salida)
     # la app de prueba vive siempre en la misma carpeta y solo cambia si cambia su Swift (A.preparar); su firma: la
     # estable de desarrollo si ya existe (escritorio/firmar.py), si no ad hoc, y lo dice fuerte
-    app, _que = A.preparar(args, destino=ruta_app(), build=A.scratch(carpeta()), entorno=entorno,
-                           bundle_id=A.BUNDLE_ID_PRUEBA, nombre=A.NOMBRE_APP_PRUEBA, salida=salida,
-                           aviso="Compilando el Compañero de esta copia (la primera vez, un par de minutos)…\n")
+    # con --pantalla, otra compilación (la bandera PANTALLA_MANOS) en su propia carpeta: cambiar de una a otra no
+    # vuelve a compilar todo (y las dos se guardan por su huella)
+    app, _que = A.preparar(args, destino=ruta_app(), build=A.scratch(carpeta()) + ("-pantalla" if pantalla else ""),
+                           entorno=entorno, bundle_id=A.BUNDLE_ID_PRUEBA, nombre=A.NOMBRE_APP_PRUEBA, salida=salida,
+                           aviso="Compilando el Compañero de esta copia%s (la primera vez, un par de minutos)…\n"
+                                 % (" con las manos de pantalla" if pantalla else ""), pantalla=pantalla)
     if not app:
         salida.write("No pude armar el Compañero de esta copia.\n")
         return 1
@@ -154,11 +173,11 @@ def abrir(cerrar_el_abierto=False, salida=sys.stdout, actuar=""):
     if r.returncode != 0 or not A.esperar_pid():
         salida.write("No pude abrir el Compañero de esta copia.\n")
         return 1
-    salida.write("Listo: el Compañero de esta copia («%s») está abierto, hablando con su página (puerto %d).\n"
+    salida.write("Listo: el Compañero de esta copia («%s») está abierto, hablando con su página (puerto %d)%s.\n"
                  "  Sus permisos son suyos: en Ajustes sale como «%s».\n"
                  "  ⌥ Espacio lo llama · para volver al de siempre: python3 %s cerrar && python3 %s\n"
-                 % (A.NOMBRE_APP_PRUEBA, int(d["puerto"]), A.NOMBRE_APP_PRUEBA, os.path.abspath(__file__),
-                    os.path.join(AQUI, "abrir.py")))
+                 % (A.NOMBRE_APP_PRUEBA, int(d["puerto"]), ", con las manos de pantalla" if pantalla else "",
+                    A.NOMBRE_APP_PRUEBA, os.path.abspath(__file__), os.path.join(AQUI, "abrir.py")))
     return 0
 
 
@@ -253,7 +272,8 @@ def main(argv):
     if argv[:1] in (["-h"], ["--help"]):
         print(__doc__)
         return 0
-    return abrir(cerrar_el_abierto="--cerrar-el-abierto" in argv, actuar="ensayo" if "--actuar-ensayo" in argv else "")
+    return abrir(cerrar_el_abierto="--cerrar-el-abierto" in argv, actuar="ensayo" if "--actuar-ensayo" in argv else "",
+                 pantalla="--pantalla" in argv)
 
 
 if __name__ == "__main__":

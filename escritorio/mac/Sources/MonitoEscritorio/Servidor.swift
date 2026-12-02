@@ -149,7 +149,7 @@ final class ServidorManos {
     /// `actuar`: la etapa de actuar que prendió la app («ensayo» en A0; «amarillo» en A1 si algún agente puede; ""
     /// apagado): manos_mcp solo ofrece `actuar` si está aquí. `agentes`: en A1, los que tienen prendido «Puede hacer cosas
     /// en mi Mac» (a los demás, sus manos no se la ofrecen).
-    func anotar(en carpeta: String, actuar: String = "", agentes: [String] = []) -> String? {
+    func anotar(en carpeta: String, actuar: String = "", agentes: [String] = [], tocar: Bool = false) -> String? {
         let fm = FileManager.default
         try? fm.createDirectory(atPath: carpeta, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let ruta = (carpeta as NSString).appendingPathComponent("manos.json")
@@ -158,6 +158,7 @@ final class ServidorManos {
                                    "app": "MonitoEscritorio", "host": "127.0.0.1"]
         if !actuar.isEmpty { info["actuar"] = actuar }
         if actuar == Etapa.amarillo.rawValue || actuar == Etapa.naranja.rawValue { info["actuar_agentes"] = agentes }
+        if tocar, !actuar.isEmpty, actuar != Etapa.ensayo.rawValue { info["tocar"] = true }     // A2: las manos de tocar existen
         guard let d = try? JSONSerialization.data(withJSONObject: info, options: [.sortedKeys]) else { return nil }
         fm.createFile(atPath: tmp, contents: d, attributes: [.posixPermissions: 0o600])
         chmod(tmp, 0o600)

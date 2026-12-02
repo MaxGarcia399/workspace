@@ -25,10 +25,24 @@ W, corto = B.W, B.corto
 PASOS = (
     ("tarjeta", "Tus agentes", "Cada monito es un agente con su cerebro. ←→ o un clic trae al de al lado."),
     ("motor", "Su motor", "Con qué programa piensa (Claude Code, Codex…). ↑↓ o ▲▼ lo cambia; se guarda solo."),
-    ("acciones", "Hablarle", "«Conversar» le escribe aquí mismo. «Sesiones» abre las de su programa oficial."),
+    ("acciones", "Abrirlo", "«Abrir» y «Sesiones» abren su programa oficial: una sesión nueva o una de antes."),
     ("secciones", "Todo lo demás", "Agentes, motores, skills, calendario, ajustes y ayuda. Tab llega aquí."),
-    ("arriba", "Siempre a la mano", "El navegador tiene lo mismo. Si te pierdes: ? Guía, cuando quieras."),
+    ("arriba", "Siempre a la mano", "Arriba buscas y enseñas o escondes tu Compañero. Si te pierdes: "
+                                    "? Guía, cuando quieras."),
 )
+#: El paso de sus acciones con el chat del hub (solo en desarrollo, WORKSPACE_HUB_CHAT=1: hub_directo.chat_del_hub).
+PASO_CHAT = ("acciones", "Hablarle", "«Conversar» le escribe aquí mismo. «Sesiones» abre las de su programa oficial.")
+
+
+def pasos():
+    """Los pasos de la guía: PASOS (cada agente se abre con su programa oficial) o, con el chat del hub de desarrollo,
+    su paso «Hablarle»."""
+    import hub_directo
+    if not hub_directo.chat_del_hub():
+        return PASOS
+    return tuple(PASO_CHAT if p[0] == PASO_CHAT[0] else p for p in PASOS)
+
+
 #: Cuánto se apaga lo que no es el paso (0 igual, 1 = el fondo).
 APAGA = 0.72
 ANCHO, ALTO = 46, 10
@@ -57,7 +71,7 @@ def partes(T, s):
             "motor": _union(T, ("ini:mot:actual", "ini:mot:arriba", "ini:mot:abajo")),
             "acciones": _union(T, ("ini:conv:" + aid, "ini:ses:" + aid)),
             "secciones": g.get("secciones") or _union(T, ("ini:sec:",)),
-            "arriba": _union(T, ("ini:buscar", "ini:web", "bar:guia", "bar:salir"))}
+            "arriba": _union(T, ("ini:buscar", "ini:companero", "bar:guia", "bar:salir"))}
 
 
 def alto_ficha(h):
@@ -114,7 +128,7 @@ def pantalla(w, h, s, inicio):
     T = inicio
     a = B.agente(s)
     n = max(0, min(int((s.get("guia") or {}).get("paso") or 0), len(PASOS) - 1))
-    parte, tit, txt = PASOS[n]
+    parte, tit, txt = pasos()[n]
     r = partes(T, s).get(parte)
     fondo = P._colores_afinados(None, B.BG, False, ((s.get("datos") or {}).get("preferencias") or {}).get("fondo"))[1]
     for y in range(T.h):

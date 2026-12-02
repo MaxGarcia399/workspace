@@ -258,11 +258,21 @@ func candado() {
     let ahora = Date()
     let t = TurnoAbierto(id: String(repeating: "a", count: 32), desde: ahora, agente: "luna")
     verdad(Candado.revisar("salud", turno: nil, pedido: nil, ahora: ahora) == nil, "salud no necesita turno")
+    #if PANTALLA_MANOS
     verdad(Candado.revisar("ver_pantalla", turno: nil, pedido: t.id, ahora: ahora)?.contains("Nadie me llamó") == true, "sin turno no mira")
     verdad(Candado.revisar("leer_ventana", turno: t, pedido: nil, ahora: ahora) != nil, "sin el id del turno no lee")
     verdad(Candado.revisar("senalar", turno: t, pedido: String(repeating: "b", count: 32), ahora: ahora) != nil, "con otro id no señala")
     verdad(Candado.revisar("contexto_escritorio", turno: t, pedido: t.id, ahora: ahora) == nil, "con el id del turno, sí")
     verdad(Candado.revisar("ver_pantalla", turno: t, pedido: t.id, ahora: ahora.addingTimeInterval(16 * 60)) != nil, "un turno de más de 15 min ya no vale")
+    #else
+    // sin las manos de pantalla: el candado solo cuida encargar (ver, leer y señalar ni existen: la app contesta 404)
+    igual(Candado.conTurno, ["encargar"], "sin pantalla, el candado es solo de encargar")
+    verdad(Candado.revisar("encargar", turno: nil, pedido: t.id, ahora: ahora)?.contains("Nadie me llamó") == true, "sin turno no propone")
+    verdad(Candado.revisar("encargar", turno: t, pedido: nil, ahora: ahora) != nil, "sin el id del turno no propone")
+    verdad(Candado.revisar("encargar", turno: t, pedido: String(repeating: "b", count: 32), ahora: ahora) != nil, "con otro id no propone")
+    verdad(Candado.revisar("encargar", turno: t, pedido: t.id, ahora: ahora) == nil, "con el id del turno, sí")
+    verdad(Candado.revisar("encargar", turno: t, pedido: t.id, ahora: ahora.addingTimeInterval(16 * 60)) != nil, "un turno de más de 15 min ya no vale")
+    #endif
 }
 
 func vigencia() {

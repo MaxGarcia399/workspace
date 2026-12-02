@@ -361,6 +361,33 @@ LLAMAR = {"memoria_nota": memoria_nota, "memoria_checkpoint": memoria_checkpoint
           "usar_skill": usar_skill, "personalizar": personalizar, "mostrar_archivo": mostrar_archivo}
 
 
+# ── la conversación que solo hace encargos ──────────────────────────────────
+_REGIMEN = {}
+
+
+def del_encargo():
+    """Lo del núcleo que usa un encargo (arquitectura/paquete/lanzador/encargo_regimen.NUCLEO: contar su avance, enseñar
+    un archivo, preguntar, sus skills y su tarea; nada de memoria ni `personalizar`), cargado por su ruta como en
+    control/base: no se cuela en sys.path."""
+    if "m" not in _REGIMEN:
+        import importlib.util
+        ruta = os.path.join(AQUI, "paquete", "lanzador", "encargo_regimen.py")
+        spec = importlib.util.spec_from_file_location("workspace_encargo_regimen_nucleo", ruta)
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        _REGIMEN["m"] = m
+    return tuple(_REGIMEN["m"].NUCLEO)
+
+
+def solo_encargos(env):
+    """Greptile 4.3 (2-dic) · ¿esta corrida es la conversación de TRABAJO del Compañero (pagina_v2: `solo_encargos`)?
+    Ahí cada turno es un encargo: lo que lee viene de archivos de otros, así que su núcleo es el del encargo, con
+    cualquier motor. En Claude Code ya lo negaban las reglas de su turno; Codex (y los demás por la vía de control)
+    llamaban la memoria directo a este servidor, sin pasar por el portero del encargo."""
+    from arquitectura import modo_chat
+    return modo_chat.canal_de(env) == modo_chat.ESCRITORIO_TRABAJO
+
+
 # ── el servidor ─────────────────────────────────────────────────────────────
 class Servidor:
     """Un cliente por stdio. `formulario`: el cliente ofreció elicitation en initialize."""
@@ -441,7 +468,10 @@ class Servidor:
         if metodo == "ping":
             return MM._ok(mid, {})
         if metodo == "tools/list":
-            return MM._ok(mid, {"tools": herramientas()})
+            lista = herramientas()
+            if solo_encargos(self.env):          # Greptile 4.3: en un encargo, ni se ofrece la memoria
+                lista = [h for h in lista if h["name"] in del_encargo()]
+            return MM._ok(mid, {"tools": lista})
         if metodo == "tools/call":
             texto, es_error = self.llamar(params.get("name"), params.get("arguments"))
             if texto is None:
@@ -464,11 +494,15 @@ class Servidor:
             pass
 
     def instrucciones(self):
+        """El manual y, según la ficha, el tono y el paquete de la pestaña. En la conversación de trabajo del Compañero
+        (solo_encargos), el manual del encargo y nada de la memoria (revisión r2 de Greptile 4.3)."""
+        encargo = solo_encargos(self.env)
         try:
             run = MM.contexto(self.env, self.cadena)
         except Exception:
-            return nucleo.MANUAL
-        return nucleo.instrucciones(run["brain"], run["tab"], run.get("engine") or MM._valor(self.env, "WORKSPACE_ENGINE"))
+            return nucleo.MANUAL_ENCARGO if encargo else nucleo.MANUAL
+        return nucleo.instrucciones(run["brain"], run["tab"], run.get("engine") or MM._valor(self.env, "WORKSPACE_ENGINE"),
+                                    encargo=encargo)
 
     def _pestana_hermes(self, nombre):
         """cable-hermes: el MCP del perfil de un agente de Hermes (WORKSPACE_HERMES_PERFIL) lo abre su gateway UNA vez
@@ -526,10 +560,15 @@ class Servidor:
 
     def _llamar(self, nombre, args):
         try:
+            self._pestana_hermes(nombre)
+            if solo_encargos(self.env) and nombre not in del_encargo():
+                # Greptile 4.3: el mismo régimen que Claude Code en un encargo (su memoria puede traer de otros
+                # clientes, y lo leído de un archivo ajeno no va a ella), sin depender de que el motor lo pregunte
+                raise Fallo("NO_DISPONIBLE", "En un encargo no se usa «%s»: solo contar tu avance, enseñar un archivo, "
+                                             "preguntarle al socio y tus skills." % nombre)
             errs = contrato.validar(args, _esquema(nombre))
             if errs:
                 raise Fallo("ENTRADA_INVALIDA", "; ".join(errs[:4]))
-            self._pestana_hermes(nombre)
             try:
                 run = MM.contexto(self.env, self.cadena)
             except MM.Rechazo as e:

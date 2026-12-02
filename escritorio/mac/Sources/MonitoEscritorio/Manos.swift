@@ -61,9 +61,23 @@ final class Manos {
     private(set) var miraLoAbierto = false
     /// Ronda 2 (H-4) · las manos de trabajo: buscar, abrir con, el borrador de correo (Trabajo.swift).
     lazy var trabajo = Trabajo(monito: monito)
+    /// La pizarra de explicaciones (Pizarra.swift): su propia ventanita; solo explica.
+    lazy var pizarra = Pizarra(monito: monito)
     /// Lo que esta app sabe hacer (E7: las manos comparan con lo que ofrecen; una app anterior no trae la lista).
+    /// Sin las manos de pantalla (PantallaManos, lo que se publica): encargar, la pizarra y las de trabajo que se quedan.
+    #if PANTALLA_MANOS
     static let herramientas = ["salud", "contexto_escritorio", "leer_ventana", "ver_pantalla", "senalar", "encargar", "actuar",
-                               "buscar_archivo", "abrir", "redactar_correo"]
+                               "buscar_archivo", "abrir", "redactar_correo",
+                               "senalar_y_tocar", "desplazar", "escribir_en", "ajustar"]       // A2: las manos de tocar
+        + ["recorrido"]                                                                       // 29-nov: los recorridos guiados
+        + ["pizarra"]                                                     // la pizarra (P4-a): solo explica
+    #else
+    static let herramientas = ["salud", "encargar"] + deTrabajoSinPantalla + ["pizarra"]
+    #endif
+
+    /// Sin la pantalla, las manos de trabajo que se quedan (no miran la pantalla; pasan por el portero con su ficha). En
+    /// su propia constante porque el dueño todavía lo decide (su pareja: escritorio/manos_mcp.TRABAJO_SIN_PANTALLA).
+    static let deTrabajoSinPantalla = ["abrir", "redactar_correo"]
 
     /// Los navegadores: una sola lista, la del portero (Seguridad.swift).
     static let navegadores: Set<String> = Clasificador.navegadores
@@ -120,6 +134,8 @@ final class Manos {
 
     // MARK: atender (lo llama el puerto local, ya con el candado del turno revisado)
     func atender(_ nombre: String, _ crudos: [String: Any], quien: Llamador, _ fin: @escaping (Int, [String: Any]) -> Void) {
+        // lo que esta app no trae (sin las manos de pantalla: ver, leer, señalar, recorrer, tocar, actuar, buscar) no entra
+        guard Manos.herramientas.contains(nombre) else { fin(404, ["ok": false, "error": "No conozco la herramienta «\(nombre)»."]); return }
         // lo que llega del puerto local (del agente) nunca trae llaves «_…»: esas solo las pone la app (el sello del borrador)
         let args = crudos.filter { !$0.key.hasPrefix("_") }
         // lo que la mano abrió es de SU turno (E10): si cambió el turno, se olvida
@@ -138,6 +154,23 @@ final class Manos {
         case "senalar": senalar(args, quien, fin)
         case "encargar": monito.entregas.encargar(args, leyo: leyoEnTurno, fin)     // E1: solo propone; tu clic decide
         case "actuar": monito.actuar.atender(args, quien: quien, fin)       // A0: la seguridad para actuar (Actuar.swift)
+        case "senalar_y_tocar", "desplazar", "escribir_en", "ajustar":
+            // A2 · las manos de tocar: aquí no se decide nada. Su pedido se vuelve uno de `actuar` (PedidoToque) y pasa por
+            // el MISMO portero y la misma ficha. Sin la mano de tocar prendida (--tocar), la app no las conoce.
+            guard monito.actuar.portero.manoDeTocar else { fin(404, ["ok": false, "error": "No conozco la herramienta «\(nombre)»."]); return }
+            if nombre == "senalar_y_tocar" {
+                let (ps, e) = PedidoToque.pasos(args)
+                guard let pasos = ps else { fin(200, ["ok": false, "error": e ?? "Pedido inválido."]); return }
+                tocarEnOrden(pasos, 0, [], Date(), quien, fin)
+                return
+            }
+            let (p, e) = PedidoToque.deHerramienta(nombre, args)
+            guard let pedido = p else { fin(200, ["ok": false, "error": e ?? "Pedido inválido."]); return }
+            monito.actuar.atender(pedido, quien: quien, fin)
+        // 29-nov · los recorridos guiados (bloque aparte): solo enseñan, como senalar (Recorrido.swift)
+        case "recorrido": guia.empezar(args, quien: quien, fin)
+        // la pizarra (P4-a): el agente da la plantilla y el contenido; la app la acomoda (Pizarra.swift)
+        case "pizarra": pizarra.atender(args, quien: quien, fin)
         default: fin(404, ["ok": false, "error": "No conozco la herramienta «\(nombre)»."])
         }
     }
@@ -614,11 +647,49 @@ final class Manos {
         return CGImageDestinationFinalize(dst) ? d as Data : nil
     }
 
+    /// A2 · los pasos de `senalar_y_tocar` (1 a 3), uno por uno: cada uno pasa por el portero y su ficha. Al primero que
+    /// no se hace, se para y se dice hasta dónde llegó.
+    private func tocarEnOrden(_ pasos: [[String: Any]], _ i: Int, _ dichos: [String], _ desde: Date, _ quien: Llamador, _ fin: @escaping (Int, [String: Any]) -> Void) {
+        guard i < pasos.count else { fin(200, ["ok": true, "texto": dichos.joined(separator: " ")]); return }
+        // pasado un minuto no se empieza otro paso (las manos del motor esperan 130 s en total): se dice hasta dónde llegó
+        if i > 0, Date().timeIntervalSince(desde) > 60 {
+            fin(200, ["ok": false, "texto": (dichos + ["Me detuve en el paso \(i) de \(pasos.count): lo demás, pídelo otra vez si el socio quiere."]).joined(separator: " ")])
+            return
+        }
+        monito.actuar.atender(pasos[i], quien: quien) { [weak self] codigo, r in
+            let texto = (r["texto"] as? String) ?? (r["error"] as? String) ?? ""
+            guard (r["ok"] as? Bool) == true, let self = self else {
+                var x = r
+                if i > 0 { x["texto"] = (dichos + ["Paso \(i + 1) de \(pasos.count): " + texto + " Me detuve ahí."]).joined(separator: " ") }
+                fin(codigo, x)
+                return
+            }
+            self.tocarEnOrden(pasos, i + 1, dichos + [texto], desde, quien, fin)
+        }
+    }
+
     // MARK: para actuar (Actuar.swift): los elementos leídos en ESTE turno, por número o por su texto
     func leido(_ n: Int) -> AXUIElement? { leidos[n]?.el }
 
     func buscarLeido(_ t: String) -> AXUIElement? {
         if leidos.isEmpty, Permiso.accesibilidad.concedido, let a = enfrente() { publicar(a); _ = leer(a) }
+        let claves = leidos.keys.sorted()
+        if let k = Busqueda.mejor(t, claves.map { leidos[$0]!.etiqueta }), let el = leidos[claves[k]]?.el, Tocar.cadena(el, kAXRoleAttribute) != nil {
+            return el
+        }
+        // S1 (revisión A2) · tras apretar algo la pantalla cambia: si no está en la lista de este turno (o ya no existe), se
+        // vuelve a leer y se busca otra vez. Lo lee la APP para encontrar el elemento: no marca «leyó» (no le llega nada al
+        // agente) y no le cambia sus números de leer_ventana.
+        guard Permiso.accesibilidad.concedido, let a = enfrente() else { return nil }
+        return buscarFresco(t, a)
+    }
+
+    /// S1 · busca `t` en una lectura NUEVA de la ventana sin cambiar la lista del turno (los números que el agente ya tiene
+    /// siguen siendo los mismos elementos).
+    private func buscarFresco(_ t: String, _ a: NSRunningApplication) -> AXUIElement? {
+        let antes = leidos
+        defer { leidos = antes }
+        guard leer(a) != nil else { return nil }
         let claves = leidos.keys.sorted()
         guard let k = Busqueda.mejor(t, claves.map { leidos[$0]!.etiqueta }) else { return nil }
         return leidos[claves[k]]?.el
@@ -735,6 +806,7 @@ final class Manos {
     }
 
     private func senalar(_ args: [String: Any], _ quien: Llamador, _ fin: @escaping (Int, [String: Any]) -> Void) {
+        guia.cortar()                                       // una cosa a la vez: un señalar corta el recorrido
         let (pasos, error) = Pasos.leer(args)
         if let e = error { fin(200, ["ok": false, "error": e]); return }
         let app = enfrente()
@@ -778,6 +850,7 @@ final class Manos {
     /// asoma al acercar el mouse) o su carita no cabe (la muesca), no se señala lo que no se ve: se dice cómo verla, o
     /// se enseña el monito mismo.
     func demo(_ tipo: String) {
+        #if PANTALLA_MANOS
         if tipo == "permisos" || tipo == "insistir" {
             permisos.pedir(.leer, tuyo: true)
             // «insistir» (la matriz de pruebas de permisos): una herramienta lo vuelve a necesitar cada 15 s; tras
@@ -795,6 +868,46 @@ final class Manos {
             return
         }
         monito.senalar(Demo.pasos(monito: monito, frente: alFrente())) { _ in }
+        #else
+        // sin las manos de pantalla no hay capa donde volar ni permisos que pedir: nada se dibuja encima de tu pantalla
+        // (tampoco el «Aquí vivo yo…» del último paso)
+        anotar(["demo": tipo, "resultado": "sin_pantalla"])
+        #endif
+    }
+
+    // MARK: recorridos guiados (29-nov) — bloque aparte, al final
+    /// El recorrido en curso (Recorrido.swift): su globo en la burbuja y sus marcas en la capa de la pantalla.
+    lazy var guia = GuiaRecorrido(manos: self)
+
+    /// Dónde está un lugar de un recorrido, para seguirlo mientras su paso esté a la vista. Por número de leer_ventana, o
+    /// por texto: lo leído en este turno, luego una lectura nueva (que no le cambia sus números al agente) y luego el texto
+    /// de la última foto (vale mientras su ventana no se mueva). Nunca un punto suelto.
+    /// → (seguidor, nil); (nil, nil) si no se encontró; (nil, por qué) si eso no se señala (contraseñas, avisos de permisos).
+    func ubicar(_ l: LugarMarca, app: NSRunningApplication?) -> (Seguidor?, String?) {
+        let pid = app?.processIdentifier ?? objetivo?.pid ?? 0
+        switch l {
+        case .numero(let n):
+            guard let x = leidos[n] else { return (nil, nil) }
+            if let no = monito.actuar?.noSenalar(x.el) { return (nil, no) }
+            return (.ax(x.el, pid: pid), nil)
+        case .texto(let t):
+            if leidos.isEmpty, Permiso.accesibilidad.concedido, let a = app { publicar(a); _ = leer(a) }
+            let claves = leidos.keys.sorted()
+            if let k = Busqueda.mejor(t, claves.map { leidos[$0]!.etiqueta }), let x = leidos[claves[k]] {
+                if let no = monito.actuar?.noSenalar(x.el) { return (nil, no) }
+                return (.ax(x.el, pid: pid), nil)
+            }
+            if Permiso.accesibilidad.concedido, let a = app, let el = buscarFresco(t, a) {
+                if let no = monito.actuar?.noSenalar(el) { return (nil, no) }
+                return (.ax(el, pid: pid), nil)
+            }
+            let ahora = ultimaFoto.flatMap { $0.ventana != 0 ? Manos.marcoDeVentana($0.ventana) : $0.marco }
+            if let f = ultimaFoto, Vigencia.foto(f, marcoAhora: ahora, ahora: Date()) == nil,
+               let k = Busqueda.mejor(t, lineasFoto.map { $0.0 }) {
+                return (.foto(lineasFoto[k].1.insetBy(dx: -4, dy: -3), ventana: f.ventana, marcoVentana: f.marco, cuando: f.cuando), nil)
+            }
+            return (nil, nil)
+        }
     }
 }
 
@@ -869,7 +982,7 @@ enum Demo {
                                 etiqueta: "Con esta carita me llamas cuando quieras; también con ⌥ Espacio, desde cualquier app.", punto: false))
         } else {
             out.append(Objetivo(marco: Coordenadas.aGlobal(m.nidoActual, altoPrincipal: h0).insetBy(dx: -4, dy: -4),
-                                etiqueta: "Aquí vivo yo: dame un clic, o aprieta ⌥ Espacio desde cualquier app, y te escucho.", punto: false))
+                                etiqueta: "Aquí vivo yo: dame un clic o aprieta ⌥ Espacio para escribirme; mantén ⌥ ⌘ para hablarme.", punto: false))
         }
         return out
     }

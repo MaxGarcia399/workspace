@@ -118,7 +118,7 @@ final class Trabajo {
             turnos += 1
             let id = "turno-de-prueba-000\(turnos)-" + UUID().uuidString.lowercased()
             m.turno(Enfrente(pid: getpid(), bundle: "com.workspace.prueba", nombre: "Prueba", ventana: 0, marco: .zero))
-            a.abrirTurno(id, agente: agente, foto: nil)
+            a.abrirTurno(id, agente: agente, foto: nil, mensaje: nil)
         }
         turnoNuevo()
         func paso(_ i: Int) {

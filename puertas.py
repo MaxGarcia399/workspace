@@ -98,14 +98,28 @@ VARIABLES = (
     ("WORKSPACE_HUB_PIEL", "bloque", "puertas.var.bloque", "la piel «Bloque»"),
     ("WORKSPACE_MONITOS", "paleta", "puertas.var.monitos", "los monitos «paleta»"),
     ("WORKSPACE_HUB_S1", "0", "puertas.var.s1", "el menú de sesiones de antes"),
+    # 30-nov · el chat del hub (la conversación directa por la capa de control: ACP, `claude -p --resume`,
+    # `codex app-server`, `opencode serve`) queda en pausa: cada agente se abre con su CLI oficial (S-1). Su código se
+    # queda para retomarlo; solo una copia de desarrollo lo prende (hub_directo.chat_del_hub, pagina_v2.chat_del_hub)
+    ("WORKSPACE_HUB_CHAT", "1", "puertas.var.chat", "el chat del hub"),
+)
+
+
+#: Interruptores de desarrollo (no son de antes): lo que se sigue afinando en su rama y, mientras, solo se prende en una
+#: copia de desarrollo. No van en `variables_viejas` (no se avisan: en un cliente simplemente no hacen nada).
+#:   · WORKSPACE_PANTALLA=1 → las manos de pantalla de Workspace Compañero (ver, leer y señalar la pantalla, los
+#:     recorridos y la mano de tocar: lo que pide Accesibilidad o Grabación de pantalla). escritorio/manos_mcp.PANTALLA;
+#:     la app, su bandera de compilación PANTALLA_MANOS (escritorio/probar_rama.py --pantalla).
+INTERRUPTORES = (
+    ("WORKSPACE_PANTALLA", "1", "puertas.var.pantalla", "las manos de pantalla de Compañero"),
 )
 
 
 def variable(nombre, env=None):
-    """¿La variable vieja `nombre` está puesta con el valor que abría lo de antes, Y esta es una copia de desarrollo?
-    Solo entonces se respeta (para comparar). En una instalación de cliente, nunca."""
+    """¿La variable vieja `nombre` (o un interruptor de desarrollo) está puesta con el valor que abría lo de antes, Y
+    esta es una copia de desarrollo? Solo entonces se respeta (para comparar). En una instalación de cliente, nunca."""
     env = os.environ if env is None else env
-    val = next((v for n, v, _c, _e in VARIABLES if n == nombre), None)
+    val = next((v for n, v, _c, _e in VARIABLES + INTERRUPTORES if n == nombre), None)
     return val is not None and str(env.get(nombre) or "").strip().lower() == val and dev()
 
 

@@ -185,19 +185,6 @@ def diferidos(cwd, ws="escritorio"):
         return [{k: v for k, v in d.items() if k != "huella"} for d in (e.diferidos if e else [])]
 
 
-def _cortado(d):
-    """¿Ese diferido no se pudo enseñar entero en la ficha? (el comando venía más largo, o su detalle va recortado
-    y la app no conoce la herramienta: lo mismo que decide escritorio/fichas_motor.clase_dato_cortado)"""
-    que = d.get("que") if isinstance(d.get("que"), dict) else {}
-    if que.get("cortado"):
-        return True
-    try:
-        from escritorio import fichas_motor
-        return bool(fichas_motor.clase_dato_cortado(d)[2])
-    except Exception:
-        return True                                   # falla-cerrado: sin poder saberlo, no hay pase
-
-
 def permitir_despues(cwd, ids, ws="escritorio", ahora=None):
     """El clic del socio en «Permitir y seguir» para esos diferidos: un pase de un solo uso por cada pedido exacto.
     → {"n": cuántos, "pedidos": [los diferidos que se permitieron]} (n 0: ya no estaban)."""
@@ -208,20 +195,12 @@ def permitir_despues(cwd, ids, ws="escritorio", ahora=None):
         if e is None:
             return {"n": 0, "pedidos": []}
         pedidos = [d for d in e.diferidos if d["id"] in ids]
-        # M-2: lo que no se vio ENTERO no recibe pase (el pase vale para el pedido entero, y la ficha solo enseñó un
-        # trozo): se queda pendiente; se permite desde la página, donde se ve completo
-        cortados = [d for d in pedidos if _cortado(d)]
-        suyos = [d for d in pedidos if not _cortado(d)]
-        dados = set(d["id"] for d in suyos)
-        e.diferidos = [d for d in e.diferidos if d["id"] not in dados]
-        for d in suyos:
+        e.diferidos = [d for d in e.diferidos if d["id"] not in ids]
+        for d in pedidos:
             e.pases[d["huella"]] = ahora + PASE_S
-        if suyos:
+        if pedidos:
             e.ausente = False
-        r = {"n": len(suyos), "pedidos": suyos}
-        if cortados:
-            r["cortados"] = [d["id"] for d in cortados]
-        return r
+        return {"n": len(pedidos), "pedidos": pedidos}
 
 
 def revocar(cwd, pedidos, ws="escritorio"):

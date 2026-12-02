@@ -2,8 +2,8 @@
    El monito, su rayita y su brillo son los de la página (arriba, tal cual). Aquí va lo del escritorio: su nido en la
    esquina, la burbuja, la barra de ⌥ Espacio, las tarjetas de pregunta y de permiso, y el anillo de «señalar».
    Mismas reglas de la página: el color lo pone el personaje; la interfaz va en grises.
-   Movimiento: entrar y salir es de la clase de cada pieza (transform y opacidad); recorrerse y cambiar de alto, de
-   `acomodar` (translate y height, en 20_escritorio.js). Con «reducir movimiento», nada se anima. */
+   Movimiento: entrar y salir es de la clase de cada pieza (transform y opacidad); recorrerse y cambiar de tamaño, de
+   `acomodar` (translate y scale, en 20_escritorio.js: nada anima el alto). Con «reducir movimiento», nada se anima. */
 html.wsm-app,html.wsm-app body{height:100%;margin:0;background:transparent;overflow:hidden}
 html.wsm-app body{-webkit-user-select:none;user-select:none}
 .wsm,.wsm *{box-sizing:border-box;margin:0;padding:0}
@@ -14,10 +14,16 @@ html.wsm-app body{-webkit-user-select:none;user-select:none}
 .wsm>*{pointer-events:auto;flex:none}
 .wsm>.wsm-globo{flex:0 1 auto;min-height:0}
 .wsm [hidden]{display:none!important}
+/* EL lenguaje de movimiento del Compañero (el mismo de la app: Movimiento.swift). Lo que entra lo hace con un resorte
+   suave (sin brinco) en 240 ms (lo chico, dentro de otra pieza: 200); lo que sale, más corto y acelerando (ease-in) en
+   160 ms (lo chico: 140). Todo crece desde el nido (o desde la punta de su globo) y vuelve a él. Solo transform y
+   opacity. Las pruebas fijan estos números (tests/test_companero_movimiento.py). */
+:root{--wsm-entra:240ms;--wsm-entra-chica:200ms;--wsm-sale:160ms;--wsm-sale-chica:140ms;
+  --wsm-resorte:cubic-bezier(.2,.9,.3,1.04);--wsm-cae:cubic-bezier(.4,0,1,1)}
 /* un solo par de animaciones para los dos lados (--dy: hacia dónde): cambiar de lado no las vuelve a empezar */
-@keyframes wsm-pop{from{opacity:0;transform:translateY(calc(12px * var(--dy,1))) scale(.9)}}
-@keyframes wsm-sale{to{opacity:0;transform:translateY(calc(8px * var(--dy,1))) scale(.95)}}
-@keyframes wsm-entra{from{opacity:0;transform:translateY(5px)}}
+@keyframes wsm-pop{from{opacity:0;transform:translateY(calc(8px * var(--dy,1))) scale(.96)}}
+@keyframes wsm-sale{to{opacity:0;transform:translateY(calc(6px * var(--dy,1))) scale(.97)}}
+@keyframes wsm-entra{from{opacity:0;transform:translateY(4px)}}
 @keyframes wsm-pulso{0%,100%{box-shadow:0 0 0 2px var(--c),0 0 0 6px color-mix(in srgb,var(--c) 22%,transparent),0 0 26px color-mix(in srgb,var(--c) 40%,transparent)}
   50%{box-shadow:0 0 0 2px var(--c),0 0 0 11px color-mix(in srgb,var(--c) 10%,transparent),0 0 34px color-mix(in srgb,var(--c) 55%,transparent)}}
 @keyframes wsm-tecla{0%,100%{transform:translateY(0)}40%{transform:translateY(2px);box-shadow:0 0 0 #000}}
@@ -30,44 +36,37 @@ html.wsm-app body{-webkit-user-select:none;user-select:none}
   box-shadow:0 0 0 .5px rgba(0,0,0,.6),0 1px 2px rgba(0,0,0,.32),0 5px 12px -3px rgba(0,0,0,.36),inset 0 1px 0 rgba(255,255,255,.07);
   display:flex;flex-direction:column;
   align-items:center;justify-content:flex-end;padding-bottom:12px;cursor:grab;touch-action:none;
-  transition:transform .35s var(--rebote),box-shadow .2s}
+  transition:transform var(--wsm-entra) var(--wsm-resorte),box-shadow .2s}
 .wsm-nido:hover{transform:translateY(-2px)}
 /* agarrarlo (la app lo arrastra, nativo): se levanta, un poco más grande y con más sombra (que cabe en los 14 pt de
    margen del panel: crece hacia arriba), y lo que tiene abierto se va con él; al soltarlo baja con su rebote */
 .wsm.agarrado .wsm-nido{cursor:grabbing;transform:translateY(-4px) scale(1.06);transform-origin:50% 85%;
-  transition:transform .2s var(--rebote),box-shadow .18s;
+  transition:transform var(--wsm-entra-chica) var(--wsm-resorte),box-shadow .18s;
   box-shadow:0 0 0 .5px rgba(0,0,0,.6),0 3px 5px rgba(0,0,0,.28),0 7px 12px -5px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.09)}
-.wsm.agarrado .wsm-pista{opacity:0!important}
 /* la mudanza de lado: el nido se esconde (la app lo tapa con su foto) y lo que tiene abierto se va y vuelve del lado nuevo */
 .wsm.mudando .wsm-nido{visibility:hidden}
 .wsm.mudando>.wsm-globo,.wsm.mudando>.wsm-barra,.wsm.mudando>.wsmm{filter:opacity(0);pointer-events:none}
 /* el arrastre de antes (una app que no lo hace nativo): el nido se levanta un poco y lo demás se aparta */
 .wsm.arrastrando .wsm-nido{cursor:grabbing;transform:translateY(-3px);box-shadow:0 0 0 .5px rgba(0,0,0,.6),0 2px 3px rgba(0,0,0,.3),0 6px 12px -4px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.08)}
-.wsm.arrastrando .wsm-pista{opacity:0!important}
 /* (con filter: la opacidad es de sus animaciones de entrar y salir; así no se pelean) */
-.wsm>.wsm-globo,.wsm>.wsm-barra,.wsm>.wsmm{transition:filter .14s}
+.wsm>.wsm-globo,.wsm>.wsm-barra,.wsm>.wsmm{transition:filter var(--wsm-sale-chica) var(--wsm-cae)}
 .wsm.arrastrando>.wsm-globo,.wsm.arrastrando>.wsm-barra,.wsm.arrastrando>.wsmm{filter:opacity(0);pointer-events:none}
 .wsm-yo{position:relative;z-index:3;line-height:0;will-change:transform}
 .wsm-nido .ray7{margin-top:8px;height:6px}            /* par: su puntito de 4 cae en píxel entero (nítido en 1× y 2×) */
 /* su brillo de elegido, corto y solo con color (un fantasma blanco dejaba un halo lechoso): --brillo lo pone ponerMonito */
 .wsm-yo .mono{filter:drop-shadow(0 3px 4px var(--brillo,transparent))}
 .wsm-nido.vacio::before{content:"";position:absolute;left:24px;right:24px;top:30px;bottom:30px;border-radius:50%;border:1.5px dashed #2c2c33}
-.wsm-pista{position:absolute;right:calc(100% + 10px);bottom:14px;white-space:nowrap;padding:6px 10px;border-radius:10px;background:#26262c;
-  border:1px solid #33333a;font-size:12.5px;font-weight:600;color:var(--tx);opacity:0;transform:translateX(6px);pointer-events:none;
-  transition:opacity .18s,transform .25s var(--ease)}
-.wsm-pista small{font-weight:500;color:var(--tx3);margin-left:6px}
-.wsm-nido:hover .wsm-pista{opacity:1;transform:none}
 
 /* ---------- la burbuja ---------- */
 .wsm-globo{position:relative;width:min(356px,calc(100vw - 28px));max-height:min(64vh,540px);display:flex;flex-direction:column;
   background:var(--card);border:1px solid var(--line);border-radius:20px;border-bottom-right-radius:8px;
-  box-shadow:0 0 0 .5px rgba(0,0,0,.45),0 2px 6px rgba(0,0,0,.26),0 8px 18px -12px rgba(0,0,0,.55);padding:12px 15px 12px;transform-origin:100% 100%;animation:wsm-pop .42s var(--rebote) both}
-.wsm-globo.sale{animation:wsm-sale .2s var(--sale) forwards;pointer-events:none}
+  box-shadow:0 0 0 .5px rgba(0,0,0,.45),0 2px 6px rgba(0,0,0,.26),0 8px 18px -12px rgba(0,0,0,.55);padding:12px 15px 12px;transform-origin:100% 100%;animation:wsm-pop var(--wsm-entra) var(--wsm-resorte) both}
+.wsm-globo.sale{animation:wsm-sale var(--wsm-sale) var(--wsm-cae) forwards;pointer-events:none}
 .wsm .midiendo{overflow:hidden}
 .wsm .saliendo{pointer-events:none;margin:0!important;z-index:1}
 .wsm-fantasma{position:absolute;margin:0!important;pointer-events:none;z-index:2}
-.wsm .entra{animation:wsm-entra .26s var(--ease) both}
-.wsm-ext.entra>*{animation:wsm-entra .26s var(--ease) both}.wsm-ext.entra>*:nth-child(2){animation-delay:.05s}.wsm-ext.entra>*:nth-child(3){animation-delay:.1s}
+.wsm .entra{animation:wsm-entra var(--wsm-entra-chica) var(--wsm-resorte) both}
+.wsm-ext.entra>*{animation:wsm-entra var(--wsm-entra-chica) var(--wsm-resorte) both}.wsm-ext.entra>*:nth-child(2){animation-delay:.04s}.wsm-ext.entra>*:nth-child(3){animation-delay:.08s}
 .wsm-ext.entra{animation:none}
 .wsm-globo.mal{border-color:color-mix(in srgb,var(--bad) 45%,var(--line))}
 .wsm-cab{display:flex;align-items:center;gap:8px;min-height:24px;padding-right:26px;font-size:12.5px;color:var(--tx3)}
@@ -106,7 +105,7 @@ html.wsm-app body{-webkit-user-select:none;user-select:none}
 .wsm-arch .chips{grid-column:1 / -1;display:flex;gap:6px}
 .wsm-arch .chip{padding:5px 12px;font-size:12.5px}
 
-/* ---------- «Seguir en la página» ---------- */
+/* ---------- [Responder] y [Copiar] ---------- */
 .wsm-sigue{display:flex;justify-content:flex-end;margin-top:9px}
 .wsm .wsm-ir{display:inline-flex;align-items:center;gap:5px;padding:4px 6px 4px 10px;border-radius:999px;font-size:12px;font-weight:600;color:var(--tx3);
   transition:background-color .15s,color .15s}
@@ -155,8 +154,8 @@ details.wsm-det pre{margin-top:6px;white-space:pre-wrap;word-break:break-word;fo
 
 /* ---------- la barra (⌥ Espacio) ---------- */
 .wsm-barra{position:relative;width:min(456px,calc(100vw - 28px));background:var(--panel);border:1px solid var(--line);border-radius:22px;
-  box-shadow:0 0 0 .5px rgba(0,0,0,.45),0 2px 6px rgba(0,0,0,.26),0 8px 18px -12px rgba(0,0,0,.55);padding:9px 9px 8px;transform-origin:100% 100%;animation:wsm-pop .38s var(--rebote) both}
-.wsm-barra.sale{animation:wsm-sale .18s var(--sale) forwards}
+  box-shadow:0 0 0 .5px rgba(0,0,0,.45),0 2px 6px rgba(0,0,0,.26),0 8px 18px -12px rgba(0,0,0,.55);padding:9px 9px 8px;transform-origin:100% 100%;animation:wsm-pop var(--wsm-entra) var(--wsm-resorte) both}
+.wsm-barra.sale{animation:wsm-sale var(--wsm-sale) var(--wsm-cae) forwards}
 /* su motor no puede mirar tu pantalla desde el monito (todavía): una línea, sin chip */
 .wsm-nomira{padding:0 6px 8px;font-size:12.5px;line-height:1.45;color:var(--tx3)}
 /* la marca de «leyó tu pantalla en este turno» en la tarjeta de permiso */
@@ -171,7 +170,7 @@ details.wsm-det pre{margin-top:6px;white-space:pre-wrap;word-break:break-word;fo
 .wsm-ag:hover{background:#222226;color:var(--tx)}
 .wsm-ag.on{background:var(--card2);color:var(--tx);padding-right:13px}
 .wsm-ag span{display:none;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wsm-ag.on span{display:inline}
-.wsm-caja{display:flex;align-items:flex-end;gap:8px;background:var(--card);border:1px solid #2b2b31;border-radius:16px;padding:7px 7px 7px 14px;
+.wsm-caja{display:flex;align-items:flex-end;gap:8px;background:var(--card);border:1px solid #2b2b31;border-radius:16px;padding:7px;
   transition:border-color .15s}
 .wsm-caja:focus-within{border-color:#3a3a42}
 /* la caja crece hasta 5 renglones (22 pt cada uno) y luego se recorre, sin barra */
@@ -187,21 +186,26 @@ details.wsm-det pre{margin-top:6px;white-space:pre-wrap;word-break:break-word;fo
   transition:transform .2s var(--ease),opacity .15s}
 .wsm .wsm-send:hover{transform:scale(1.06)}
 .wsm .wsm-send:disabled{opacity:.3;transform:none;cursor:default}
+/* 1-dic · el clip (adjuntar), a la izquierda del texto: del tamaño de «Mandar», sin relleno hasta que pasas el ratón */
+.wsm .wsm-clip{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;flex:none;color:var(--tx2);
+  transition:transform .2s var(--ease),background-color .15s,color .15s}
+.wsm .wsm-clip:hover{background:var(--card2);color:var(--tx);transform:scale(1.06)}
+.wsm .wsm-clip:focus-visible{outline:2px solid var(--c);outline-offset:2px}
+.wsm .wsm-clip:disabled{opacity:.3;transform:none;background:none;cursor:default}
 .wsm-pie{display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:space-between;padding:7px 6px 0;font-size:11.5px;color:var(--tx3)}
 .wsm-pie kbd{font:650 10.5px var(--sans);padding:1px 5px;border-radius:5px;border:1px solid #33333a;color:var(--tx2)}
 
 /* ---------- señalar (F1): el anillo y su etiqueta, encima de lo que enseña ---------- */
-.wsm-anillo{position:absolute;z-index:19;border-radius:10px;pointer-events:none;animation:wsm-pop .3s var(--rebote) both,wsm-pulso 1.3s ease-in-out .3s infinite}
-.wsm-anillo.sale{animation:wsm-sale .2s var(--sale) forwards}
+.wsm-anillo{position:absolute;z-index:19;border-radius:10px;pointer-events:none;animation:wsm-pop var(--wsm-entra) var(--wsm-resorte) both,wsm-pulso 1.3s ease-in-out var(--wsm-entra) infinite}
+.wsm-anillo.sale{animation:wsm-sale var(--wsm-sale-chica) var(--wsm-cae) forwards}
 .wsm-etq{position:absolute;z-index:19;padding:4px 10px;border-radius:999px;background:var(--c);color:var(--acx);font:650 12.5px/1.4 var(--sans);
-  white-space:nowrap;pointer-events:none;animation:wsm-pop .35s var(--rebote) .1s both}
-.wsm-etq.sale{animation:wsm-sale .2s var(--sale) forwards}
+  white-space:nowrap;pointer-events:none;animation:wsm-pop var(--wsm-entra-chica) var(--wsm-resorte) .06s both}
+.wsm-etq.sale{animation:wsm-sale var(--wsm-sale-chica) var(--wsm-cae) forwards}
 
 /* ---------- hacia dónde abre: el nido a la izquierda (abre a la derecha) o arriba (abre hacia abajo) ---------- */
 .wsm.izq{right:auto;left:14px;align-items:flex-start}
 .wsm.izq .wsm-globo{border-bottom-right-radius:20px;border-bottom-left-radius:8px;transform-origin:0 100%}
 .wsm.izq .wsm-barra{transform-origin:0 100%}
-.wsm.izq .wsm-pista{right:auto;left:calc(100% + 10px);transform:translateX(-6px)}
 .wsm.izq .wsmm{align-items:flex-start}
 .wsm.arriba{bottom:auto;top:14px;flex-direction:column-reverse}
 .wsm.arriba{--dy:-1}

@@ -27,13 +27,15 @@ STRINGS = {
     "puertas.var.bloque": "the «Bloque» skin",
     "puertas.var.monitos": "the «paleta» critters",
     "puertas.var.s1": "the old sessions menu",
+    "puertas.var.pantalla": "Companion's screen hands",
+    "puertas.var.chat": "the hub chat",
     "puertas.var.aviso": "{vars} no longer changes anything: Workspace always opens the new hub.",
     # ── hub_directo: sin página (AG2-a) y «+ Agregar» ────────────────────────
-    'puertas.hub.sin_pagina': "No conversation for now: the local page didn't start. Your agents open in their own program (Enter) and their sessions show; I keep retrying.",
-    'puertas.hub.sin_pagina_corto': 'No local page: this comes back when it starts (I keep retrying).',
-    'puertas.hub.sin_pagina_abrir': "The local page hasn't started yet: I keep retrying. If it stays like this, `workspace doctor`.",
-    'puertas.hub.agregar_en_pagina': 'Add your agent with «+» on the page: I opened it in your browser.',
-    'puertas.hub.agregar_sin_pagina': "Adding an agent needs the local page, which didn't start: I keep retrying.",
+    'puertas.hub.sin_pagina': "No conversation for now: Workspace's local server didn't start. Your agents open in their own program (Enter) and their sessions show; I keep retrying.",
+    'puertas.hub.sin_servidor': "Workspace's local server didn't start: your agents open in their own program (Enter) and their sessions show; I keep retrying.",
+    'puertas.hub.chat_en_pausa': "The hub chat is on pause: each agent opens in its official program. What you talked about is still saved; with Claude Code and OpenCode you pick it up in their session list.",
+    'puertas.hub.chat_en_pausa_danada': 'Its file was damaged: I set it aside, without deleting it, in {carpeta}.',
+    'puertas.hub.sin_pagina_corto': 'No local server: this comes back when it starts (I keep retrying).',
     # ── motor_accion: Motores sin la pantalla de antes ───────────────────────
     'puertas.motor.confirmar': 'Enter to go ahead · q and Enter to do nothing',
     'puertas.motor.no_se': "I don't know how to «{a}» an engine.",
@@ -42,7 +44,6 @@ STRINGS = {
     'puertas.motor.cancelado': "Done: I didn't change anything.",
     'puertas.motor.volver': 'Enter to go back to the hub',
     # ── la página en otro idioma (AG3-a) ──────────────────────────────────────
-    'puertas.pagina.solo_es': 'This page is only in Spanish for now; the English version is on its way.',
     # ── doctor: instalaciones por sync ───────────────────────────────────────
     'puertas.doctor.leeme': 'Workspace set these files aside from {root}: your version no longer ships them (they were development files or screens that are gone). To bring them back, copy them from here to where they were.',
     'puertas.hub.solo_es': 'The terminal hub is only in Spanish for now; the English version is on its way.',

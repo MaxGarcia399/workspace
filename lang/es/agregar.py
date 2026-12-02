@@ -110,6 +110,7 @@ STRINGS = {
     "agregar.boton.cancelar": "Cancelar",
     # ¡Hola!
     "agregar.hola.titulo": "¡Hola! Soy {n}.",
+    "agregar.hola.texto_cli": "Vivo en mi carpeta y pienso con {m}. Escribe {c} en tu terminal o ábreme desde aquí.",
     "agregar.hola.texto": "Vivo en mi carpeta y pienso con {m}. Escribe {c} en tu terminal o háblame aquí.",
     "agregar.hola.sin_sesion": "Ya tengo mi carpeta y mi comando ({c}). Me falta {m}: inicia sesión en {m} para que "
                                "despierte.",
@@ -121,6 +122,7 @@ STRINGS = {
     "agregar.hola.skills_nota": "en GitHub y skills.sh · 0 tokens · tú eliges",
     "agregar.boton.si": "Sí",
     "agregar.boton.no_gracias": "No gracias",
+    "agregar.boton.abrir": "Abrir ↵",
     "agregar.boton.conversar": "Conversar ↵",
     "agregar.boton.sesiones": "Sesiones s",
     "agregar.boton.inicio": "A Inicio",
@@ -194,6 +196,7 @@ STRINGS = {
     "agregar.k.cerrar": "cerrar",
     "agregar.k.fondo": "sigue en el fondo",
     "agregar.k.cancelar": "cancelar",
+    "agregar.k.abrir": "abrir",
     "agregar.k.conversar": "conversar",
     "agregar.k.sesiones": "sesiones",
     "agregar.k.inicio": "a Inicio",

@@ -110,10 +110,69 @@ html.wss-app,html.wss-app body{height:100%;margin:0;background:transparent;overf
 .wss-anillo.sale,.wss-etq.sale{animation:wss-sale .28s steps(5) forwards}
 @keyframes wss-sale{from{clip-path:inset(0 0 0 0);opacity:1}to{clip-path:inset(0 0 100% 0);opacity:0}}
 
+/* ===== el cursor fantasma (A2 · «Míralo»): SU cursor, nunca el tuyo. Flecha pixel del color del agente con orilla
+   oscura, su carita colgando y la etiqueta de lo que va a hacer. El vuelo va con curva suave; lo pixel (la estela, la
+   onda del toque, el parpadeo de la pausa) va en escalón. ===== */
+.wss-f{position:absolute;left:0;top:0;z-index:7;width:0;height:0;will-change:transform}
+.wss-f-punta{position:absolute;left:-1px;top:-1px;transform-origin:0 0;filter:drop-shadow(0 3px 0 rgba(0,0,0,.35)) drop-shadow(0 0 10px color-mix(in srgb,var(--c) 55%,transparent))}
+.wss-f-flecha{display:block}
+.wss-f-flecha .o{fill:#151518}
+.wss-f-flecha .c{fill:var(--c)}
+.wss-f-cara{position:absolute;left:15px;top:25px;line-height:0;transform-origin:50% 0;animation:wss-f-cuelga 1.8s ease-in-out infinite alternate}
+.wss-f-cara .mono{filter:drop-shadow(0 3px 5px rgba(0,0,0,.4))}
+@keyframes wss-f-cuelga{from{transform:rotate(-7deg)}to{transform:rotate(7deg)}}
+.wss-f.vuela .wss-f-cara{animation:none;transform:rotate(-14deg)}
+.wss-f-etq{position:absolute;left:46px;top:20px;display:block;max-width:330px;padding:6px 13px;border-radius:14px;background:var(--c);color:var(--acx);
+  font:650 13.5px/1.35 var(--sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 0 0 2px #151518,0 12px 28px rgba(0,0,0,.38)}
+.wss-f-etq.izq{left:auto;right:8px}
+.wss-f-etq.arriba{top:auto;bottom:10px}
+.wss-f-etq .q{font-weight:800}
+.wss-f-etq .v{font-weight:600}
+.wss-f-etq .o{font-weight:800}
+.wss-f-etq.rep{background:#1f1f23;color:#ececf1;box-shadow:0 0 0 2px var(--c),0 12px 28px rgba(0,0,0,.38)}
+.wss-f-etq.bien{background:#1f1f23;color:#7fd6ad;box-shadow:0 0 0 2px #3fbf7f,0 12px 28px rgba(0,0,0,.38)}
+.wss-f-etq.duda{background:#1f1f23;color:#f0bd62;box-shadow:0 0 0 2px #e7a43a,0 12px 28px rgba(0,0,0,.38)}
+.wss-f-etq.bien,.wss-f-etq.duda{width:max-content;white-space:normal;overflow:visible;text-overflow:clip}
+.wss-f-etq.pausa{background:#1f1f23;color:#ececf1;box-shadow:0 0 0 2px #e7a43a,0 12px 28px rgba(0,0,0,.38)}
+.wss-f.pausa .wss-f-punta{animation:wss-late 1s steps(2) infinite}
+.wss-anillo.fan{border-radius:8px}
+/* la onda del toque: un cuadro que crece en 5 escalones */
+.wss-f-onda{position:absolute;z-index:6;width:14px;height:14px;margin:-7px 0 0 -7px;border:3px solid var(--c);border-radius:2px;opacity:0;
+  animation:wss-f-onda .46s steps(5) forwards}
+@keyframes wss-f-onda{0%{opacity:.95;transform:scale(.5)}100%{opacity:0;transform:scale(3.4)}}
+
 @media (prefers-reduced-motion:reduce){
-  .wss-anillo,.wss-etq,.wss-esq{animation:none!important}
+  .wss-anillo,.wss-etq,.wss-esq,.wss-f-cara,.wss-f-onda,.wss-f.pausa .wss-f-punta{animation:none!important}
   .wss-anillo.sale,.wss-etq.sale{animation:none!important;opacity:0}
 }
+
+/* ===== los recorridos guiados (29-nov · diseño decidido, sección 7): las marcas de cada paso, ya acomodadas por la app
+   (LogicaRecorrido.swift · Acomodador). Del color del agente, con tamaños fijos: trazo de 2.5, número de 24 y punta de 8
+   (la del SVG). Solo se anima transform y opacity: lo que entra se aclara, lo que se mueve se recorre (su lugar va en
+   transform) y lo que sale se apaga. La flecha va abajo de todo; las etiquetas, arriba. ===== */
+.wsr{position:absolute;left:0;top:0;width:100%;height:100%;z-index:2;pointer-events:none}
+.wsr-flechas{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;z-index:0}
+.wsr-fl{opacity:0;transition:opacity .3s ease-out .1s}
+.wsr-fl.ve{opacity:.9}
+.wsr-mk,.wsr-num,.wsr-lbl{position:absolute;left:0;top:0;box-sizing:border-box;opacity:0;will-change:transform,opacity;
+  transition:opacity .22s ease-out,transform .32s cubic-bezier(.2,.8,.2,1)}
+.wsr-mk{z-index:1}
+.wsr-mk.ve{opacity:1}
+.wsr-mk.tenue.ve{opacity:.35}
+.wsr-mk.anillo{border-radius:9px;border:2.5px solid var(--c);box-shadow:0 0 0 5px color-mix(in srgb,var(--c) 20%,transparent)}
+.wsr-mk.area{border-radius:8px;border:2.5px dashed var(--c);background:color-mix(in srgb,var(--c) 10%,transparent)}
+.wsr-mk.circulo{border-radius:50%;border:2.5px solid var(--c)}
+.wsr-mk.subrayado{border-radius:2px;border-bottom:2.5px solid var(--c)}
+.wsr-num{z-index:2;width:24px;height:24px;border-radius:50%;background:var(--c);color:var(--acx);text-align:center;
+  font:800 12px/24px ui-rounded,"SF Pro Rounded",system-ui,sans-serif;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.wsr-num.ve{opacity:1}
+.wsr-num.tenue.ve{opacity:.4}
+.wsr-lbl{z-index:3;height:24px;padding:0 9px;border-radius:8px;background:#1b1c24;color:#ecebf3;
+  border:1px solid color-mix(in srgb,var(--c) 60%,transparent);font:600 12px/22px ui-rounded,"SF Pro Rounded",system-ui,sans-serif;
+  text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 6px 16px rgba(0,0,0,.45);transition-delay:.08s,0s}
+.wsr-lbl.ve{opacity:1}
+.wsr-mk.sale,.wsr-num.sale,.wsr-lbl.sale,.wsr-fl.sale{opacity:0}
+@media (prefers-reduced-motion:reduce){.wsr-mk,.wsr-num,.wsr-lbl,.wsr-fl{transition-duration:0s!important;transition-delay:0s!important}}
 
 </style>
 </head>
@@ -771,9 +830,301 @@ var WSS = (function () {
     if (todo) R.yo.hidden = true;
   }
   /* para la app: corta lo que esté haciendo (llegó otro señalar o se cerró) */
-  function cortar() { VIVO++; limpiar(true); }
+  function cortar() { VIVO++; limpiar(true); if (F.toque) F.toque(null); quitarFantasma(); }
+
+  /* ================= el cursor fantasma (A2 · modo «Míralo», en vivo) =================
+     Cuando tu Compañero actúa en vivo, lo que ves NO es tu flecha: es SU cursor, una flecha pixel del color del agente
+     con su carita colgando y una etiqueta que dice qué va a hacer. Vuela con calma hasta el elemento (estela pixel),
+     se queda con el anillo y «Luna · voy a apretar: Reproducir», hace el «toque» (una onda pixel) y enseña el
+     resultado. Solo PINTA: quien toca de verdad es la mano de la app (por accesibilidad); tu mouse no se mueve.
+
+     La app manda  WSS.fantasma({c, f, quien, desde, espera, pasos: [{x, y, w, h, verbo, nombre, n, de, repeticion,
+     resultado}]})  y la capa contesta {op:'llego', n} (ya está sobre el elemento, con su anillo), {op:'etq', x, y,
+     w, h} (dónde quedó su etiqueta: ahí pega la app su «Parar» rojo), {op:'tocado', n} y {op:'fin'}.
+       · espera: true   → se queda parado hasta WSS.toque({ok, texto}) (lo manda la app cuando la mano terminó; o
+                          WSS.cortar() si dijiste que no). Es el de verdad.
+       · sin espera     → el «toque» sale solo: es la REPETICIÓN («Míralo»), que no hace nada.
+     WSS.decir(verbo) cambia la frase (de «quiere apretar» a «voy a apretar»); WSS.pausa({si, texto}) lo detiene
+     («Pausé: estás aquí. ¿Sigo?»). Todo con textContent. */
+  var F = { n: null, toque: null };
+  /* la flecha pixel: X = orilla oscura, o = su color. 11 × 17 cuadritos */
+  var FLECHA = ['X..........', 'XX.........', 'XoX........', 'XooX.......', 'XoooX......', 'XooooX.....', 'XoooooX....', 'XooooooX...',
+    'XoooooooX..', 'XooooooooX.', 'XoooooXXXXX', 'XooXooX....', 'XoX.XooX...', 'XX..XooX...', 'X....XooX..', '.....XooX..', '......XX...'];
+  var CELDA = 2;
+  function flecha() {
+    if (!document.createElementNS) return nodo('i', 'wss-f-flecha');
+    var NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg');
+    s.setAttribute('class', 'wss-f-flecha'); s.setAttribute('width', 11 * CELDA); s.setAttribute('height', 17 * CELDA);
+    s.setAttribute('viewBox', '0 0 11 17'); s.setAttribute('shape-rendering', 'crispEdges');
+    FLECHA.forEach(function (fila, y) {
+      for (var x = 0; x < fila.length; x++) {
+        var k = fila.charAt(x); if (k === '.') continue;
+        var r = document.createElementNS(NS, 'rect');
+        r.setAttribute('x', x); r.setAttribute('y', y); r.setAttribute('width', 1); r.setAttribute('height', 1);
+        r.setAttribute('class', k === 'X' ? 'o' : 'c');
+        s.appendChild(r);
+      }
+    });
+    return s;
+  }
+  function armarFantasma(T) {
+    var c = /^#[0-9a-fA-F]{6}$/.test(T.c || '') ? T.c.toLowerCase() : '#a594ff';
+    R.raiz.style.setProperty('--c', c); R.raiz.style.setProperty('--acx', contraste(c));
+    var n = nodo('div', 'wss-f'); n.hidden = true;
+    var punta = nodo('div', 'wss-f-punta'); punta.appendChild(flecha()); n.appendChild(punta);
+    var cara = nodo('div', 'wss-f-cara');
+    try { var m = new Monito(c, FORMAS6.indexOf(T.f) >= 0 ? T.f : 'bolita', 26); m.setEstado('libre'); m.quieto = true; cara.appendChild(m.el); F.mono = m; } catch (e) { }
+    n.appendChild(cara);
+    var et = nodo('div', 'wss-f-etq'), q = nodo('b', 'q'), v = nodo('span', 'v'), o = nodo('span', 'o');
+    et.appendChild(q); et.appendChild(v); et.appendChild(o); n.appendChild(et);
+    R.raiz.appendChild(n);
+    F.n = n; F.punta = punta; F.etq = et; F.q = q; F.v = v; F.o = o; F.quien = String(T.quien || '').slice(0, 40);
+    return n;
+  }
+  function ponerF(p) { F.pos = { x: p.x, y: p.y }; F.n.style.transform = 'translate(' + p.x.toFixed(1) + 'px,' + p.y.toFixed(1) + 'px)'; }
+  /* dónde apunta la punta: un poco abajo del centro del elemento (que no tape su texto) */
+  function puntaEn(t) { return { x: t.x + t.w * .5, y: t.y + t.h * .62 }; }
+  /* la frase: «Luna · voy a apretar: Reproducir». El nombre del elemento lo dio el sistema: va como texto y recortado */
+  function frase(verbo, nombre, clase) {
+    F.q.textContent = F.quien; F.v.textContent = (F.quien ? ' · ' : '') + String(verbo || '').slice(0, 60);
+    var nom = String(nombre || '').slice(0, 60);
+    F.o.textContent = nom ? ': ' + nom : '';
+    F.etq.className = 'wss-f-etq' + (clase ? ' ' + clase : '');
+    acomodarEtq();
+  }
+  /* la etiqueta va a la derecha de la flecha; si no cabe, a la izquierda; si abajo no cabe, arriba */
+  function acomodarEtq() {
+    if (!F.n || !F.pos) return;
+    F.etq.classList.remove('izq', 'arriba');
+    var w = F.etq.offsetWidth || 0, h = F.etq.offsetHeight || 0;
+    if (F.pos.x + 44 + w > innerWidth - 8) F.etq.classList.add('izq');
+    if (F.pos.y + 30 + h > innerHeight - 8) F.etq.classList.add('arriba');
+    avisarEtq();
+  }
+  function avisarEtq() {
+    if (!F.n || F.n.hidden) return;
+    var r = F.etq.getBoundingClientRect ? F.etq.getBoundingClientRect() : null;
+    if (r && r.width) host({ op: 'etq', x: r.left, y: r.top, w: r.width, h: r.height });
+  }
+  function volarF(b, tk) {
+    var a = F.pos, dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy);
+    if (QUIETO || dist < 2) { ponerF(b); return Promise.resolve(vivo(tk)); }
+    var dur = acotar(360 + dist * .32, 420, 900);
+    var nx = -dy / (dist || 1), ny = dx / (dist || 1); if (ny > 0) { nx = -nx; ny = -ny; }
+    var alto = acotar(dist * .16, 24, 110), cx = (a.x + b.x) / 2 + nx * alto, cy = (a.y + b.y) / 2 + ny * alto;
+    F.n.classList.add('vuela');
+    return new Promise(function (fin) {
+      var t0 = performance.now(), cuadro = 0;
+      function paso(ahora) {
+        if (!vivo(tk)) { fin(false); return; }
+        var lin = acotar((ahora - t0) / dur, 0, 1), p = VUELO(lin), u = 1 - p;
+        var x = u * u * a.x + 2 * u * p * cx + p * p * b.x, y = u * u * a.y + 2 * u * p * cy + p * p * b.y;
+        ponerF({ x: x, y: y });
+        if (++cuadro % 2 === 0 && lin < .94) estela(x + 6, y + 14);
+        if (lin < 1) requestAnimationFrame(paso);
+        else {
+          F.n.classList.remove('vuela');
+          F.punta.animate([{ transform: 'scale(1.18)' }, { transform: 'scale(.94)', offset: .5 }, { transform: 'scale(1)' }], { duration: 300, easing: 'cubic-bezier(.2,.8,.2,1)' });
+          fin(true);
+        }
+      }
+      requestAnimationFrame(paso);
+    });
+  }
+  /* el «toque»: la flecha se hunde y sale una onda pixel (tres cuadros en escalón) */
+  function onda(p) {
+    if (QUIETO) return;
+    for (var i = 0; i < 3; i++) {
+      var q = nodo('i', 'wss-f-onda'); q.style.left = p.x + 'px'; q.style.top = p.y + 'px'; q.style.animationDelay = (i * 90) + 'ms';
+      q.addEventListener('animationend', function (e) { e.target.remove(); });
+      R.raiz.appendChild(q);
+    }
+  }
+  function hundir() {
+    if (QUIETO) return dormir(40);
+    var an = F.punta.animate([{ transform: 'scale(1)' }, { transform: 'scale(.72) translate(1px,2px)', offset: .4 }, { transform: 'scale(1)' }], { duration: 260, easing: 'steps(4)' });
+    return new Promise(function (ok) { an.onfinish = ok; });
+  }
+  function anilloF(t) {
+    var an = nodo('div', 'wss-anillo fan'), pad = 5;
+    an.style.left = (t.x - pad) + 'px'; an.style.top = (t.y - pad) + 'px'; an.style.width = (t.w + pad * 2) + 'px'; an.style.height = (t.h + pad * 2) + 'px';
+    ['a', 'b', 'c', 'd'].forEach(function (k) { an.appendChild(nodo('i', 'wss-esq ' + k)); });
+    R.raiz.appendChild(an);
+    return an;
+  }
+  function esperarToque(tk) {
+    return new Promise(function (ok) { F.toque = function (d) { F.toque = null; ok(vivo(tk) ? (d || {}) : null); }; });
+  }
+  async function fantasma(T) {
+    var tk = ++VIVO;
+    limpiar(true); quitarFantasma();
+    var pasos = (T && T.pasos) || [];
+    if (!pasos.length) { host({ op: 'fin' }); return; }
+    armarFantasma(T);
+    var p0 = puntaEn(pasos[0]);
+    var ini = T.desde ? { x: +T.desde.x || 0, y: +T.desde.y || 0 } : { x: acotar(p0.x + 150, 20, innerWidth - 60), y: acotar(p0.y + 110, 20, innerHeight - 60) };
+    ponerF(QUIETO ? p0 : ini); F.n.hidden = false;
+    frase(pasos[0].verbo, pasos[0].nombre, pasos[0].repeticion ? 'rep' : '');
+    if (!QUIETO) { puf(ini.x + 8, ini.y + 12); F.n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'steps(3)' }); }
+    for (var i = 0; i < pasos.length; i++) {
+      var t = pasos[i], n = t.n || i + 1;
+      frase(t.verbo, t.nombre, t.repeticion ? 'rep' : '');
+      if (!(await volarF(puntaEn(t), tk))) return;
+      var an = anilloF(t);
+      acomodarEtq();
+      host({ op: 'llego', n: n });
+      var d;
+      if (T.espera) {
+        d = await esperarToque(tk);
+        if (!d) { an.remove(); return; }
+      } else {
+        await dormir(QUIETO ? 500 : 400);
+        if (!vivo(tk)) { an.remove(); return; }
+        d = { ok: true, texto: t.resultado || '' };
+      }
+      onda(puntaEn(t));
+      await hundir();
+      if (!vivo(tk)) { an.remove(); return; }
+      host({ op: 'tocado', n: n });
+      /* el resultado: lo que se comprobó, con palabras de la app («✓ Ahora dice…», «~ Lo apreté; no vi que cambiara nada») */
+      var texto = String(d.texto || '').slice(0, 200);
+      if (texto) { F.q.textContent = ''; F.v.textContent = (d.ok === false ? '~ ' : '✓ ') + texto; F.o.textContent = ''; F.etq.className = 'wss-f-etq ' + (d.ok === false ? 'duda' : 'bien'); acomodarEtq(); }
+      await dormir(texto ? 800 : 260);
+      apagar([an]);
+      if (!vivo(tk)) return;
+    }
+    if (!QUIETO) puf(F.pos.x + 8, F.pos.y + 12);
+    quitarFantasma();
+    host({ op: 'fin' });
+  }
+  function quitarFantasma() {
+    if (F.n) F.n.remove();
+    F.n = null; F.toque = null; F.mono = null; F.pos = null;
+    R.raiz.querySelectorAll('.wss-f,.wss-f-onda,.wss-anillo.fan').forEach(function (n) { n.remove(); });
+  }
+  W.fantasma = function (T) { fantasma(T || {}); return true; };
+  W.toque = function (d) { if (F.toque) { F.toque(d); return true; } return false; };
+  W.decir = function (verbo) { if (F.n) { F.v.textContent = (F.quien ? ' · ' : '') + String(verbo || '').slice(0, 60); acomodarEtq(); } };
+  W.pausa = function (d) {
+    if (!F.n) return;
+    var si = !!(d && d.si);
+    F.n.classList.toggle('pausa', si);
+    if (si) { F.antes = [F.q.textContent, F.v.textContent, F.o.textContent, F.etq.className]; F.q.textContent = ''; F.v.textContent = String(d.texto || 'Pausé: estás aquí. ¿Sigo?').slice(0, 80); F.o.textContent = ''; F.etq.className = 'wss-f-etq pausa'; }
+    else if (F.antes) { F.q.textContent = F.antes[0]; F.v.textContent = F.antes[1]; F.o.textContent = F.antes[2]; F.etq.className = F.antes[3]; F.antes = null; }
+    acomodarEtq();
+  };
+  W.hayFantasma = function () { return !!F.n; };
 
   W.montar = montar; W.tramo = function (T) { tramo(T); return true; }; W.cortar = cortar; W.mono = function () { return M; };
+
+  /* ================= los recorridos guiados (29-nov · diseño decidido, sección 7): las marcas de cada paso =================
+     El monito se queda en su nido y el globo del paso lo pinta la burbuja (escritorio/web/src/25_recorrido.js). Aquí solo
+     se PINTA lo que la app ya acomodó (LogicaRecorrido.swift · Acomodador), en su orden fijo: marcas, números, etiquetas y
+     la flecha (abajo de todo). La app manda WSS.recorrido({c, marcas, numeros, etiquetas, flecha}) cada vez que algo
+     cambia (otro paso; su control se movió o desapareció) y WSS.recorrido(null) al terminar. Cada pieza tiene su llave
+     (su número): la que ya está se queda y solo se recorre; la nueva entra; la que ya no va se apaga. Nada se redibuja
+     entero y solo se anima transform y opacity. Todo con textContent. */
+  var RC = { raiz: null, svg: null, punta: null, marcas: {}, numeros: {}, etiquetas: {}, flecha: null };
+  var SVGNS = 'http://www.w3.org/2000/svg';
+  var TIPOS = { anillo: 1, area: 1, circulo: 1, subrayado: 1 };
+  function cifra(v) { v = +v; return isFinite(v) ? v : 0; }
+  function recorrer(n, x, y, mas) { n.style.transform = 'translate(' + cifra(x).toFixed(1) + 'px,' + cifra(y).toFixed(1) + 'px)' + (mas || ''); }
+  /* entra con su opacidad (y la marca, de .97 a su tamaño); con «reducir movimiento», de una vez */
+  function entra(n) {
+    if (QUIETO) { n.classList.add('ve'); return; }
+    requestAnimationFrame(function () { requestAnimationFrame(function () {
+      n.classList.add('ve'); if (n._x != null) recorrer(n, n._x, n._y);
+    }); });
+  }
+  function seVa(n) { n.classList.remove('ve'); n.classList.add('sale'); setTimeout(function () { n.remove(); }, 260); }
+  function svg(t, clase) {
+    var e = document.createElementNS(SVGNS, t);
+    if (clase) { e.setAttribute('class', clase); e.classList.add(clase); }
+    return e;
+  }
+  function lienzo() {
+    if (RC.raiz && RC.raiz.parentNode) return RC.raiz;
+    RC.raiz = nodo('div', 'wsr'); RC.marcas = {}; RC.numeros = {}; RC.etiquetas = {}; RC.flecha = null;
+    RC.svg = svg('svg', 'wsr-flechas');
+    var defs = svg('defs'), mk = svg('marker');
+    /* la punta: 3.2 veces el trazo de 2.5 = 8 */
+    [['id', 'wsr-punta'], ['viewBox', '0 0 10 10'], ['refX', '7'], ['refY', '5'], ['markerWidth', '3.2'], ['markerHeight', '3.2'],
+      ['orient', 'auto']].forEach(function (a) { mk.setAttribute(a[0], a[1]); });
+    RC.punta = svg('path'); RC.punta.setAttribute('d', 'M0 0L10 5L0 10z');
+    mk.appendChild(RC.punta); defs.appendChild(mk); RC.svg.appendChild(defs);
+    RC.raiz.appendChild(RC.svg);
+    (R.raiz || document.body).appendChild(RC.raiz);
+    return RC.raiz;
+  }
+  /* las piezas de un tipo, por su llave: las que siguen se recorren, las nuevas entran, las que no van se apagan */
+  function piezas(mapa, lista, crear, poner) {
+    var vistas = {};
+    (lista || []).forEach(function (d) {
+      var k = String(d.n); if (vistas[k]) return; vistas[k] = 1;
+      var n = mapa[k], nueva = !n || !n.parentNode;
+      if (nueva) { n = mapa[k] = crear(d); RC.raiz.appendChild(n); }
+      poner(n, d, nueva);
+      if (nueva) entra(n);
+    });
+    Object.keys(mapa).forEach(function (k) { if (!vistas[k]) { seVa(mapa[k]); delete mapa[k]; } });
+  }
+  function recorrido(d) {
+    if (!d || typeof d !== 'object') { soltarRecorrido(false); return true; }
+    var raiz = lienzo();
+    var c = /^#[0-9a-fA-F]{6}$/.test(d.c || '') ? d.c.toLowerCase() : '#ffffff';
+    raiz.style.setProperty('--c', c); raiz.style.setProperty('--acx', contraste(c));
+    if (RC.punta) RC.punta.setAttribute('fill', c);
+    /* 1 · las marcas */
+    piezas(RC.marcas, d.marcas, function () { return nodo('div', 'wsr-mk'); }, function (n, m, nueva) {
+      var ve = !nueva && n.classList.contains('ve');
+      n.className = 'wsr-mk ' + (TIPOS[m.t] ? m.t : 'anillo') + (m.tenue ? ' tenue' : '') + (ve ? ' ve' : '');
+      n.style.width = Math.max(0, cifra(m.w)) + 'px'; n.style.height = Math.max(0, cifra(m.h)) + 'px';
+      n._x = cifra(m.x); n._y = cifra(m.y); recorrer(n, n._x, n._y, nueva && !QUIETO ? ' scale(.97)' : '');
+    });
+    /* 2 · los números */
+    piezas(RC.numeros, d.numeros, function (m) { return nodo('div', 'wsr-num', String(cifra(m.n))); }, function (n, m, nueva) {
+      var ve = !nueva && n.classList.contains('ve');
+      n.className = 'wsr-num' + (m.tenue ? ' tenue' : '') + (ve ? ' ve' : '');
+      n._x = cifra(m.x); n._y = cifra(m.y); recorrer(n, n._x, n._y);
+    });
+    /* 3 · las etiquetas (su texto ya viene cortado a 24 letras; aquí no pasa de ahí) */
+    piezas(RC.etiquetas, d.etiquetas, function () { return nodo('div', 'wsr-lbl'); }, function (n, m) {
+      var t = String(m.texto || '');
+      if (t.length > 24) t = t.slice(0, 23) + '…';
+      if (n.textContent !== t) n.textContent = t;
+      n.style.width = Math.max(24, cifra(m.w)) + 'px';
+      n._x = cifra(m.x); n._y = cifra(m.y); recorrer(n, n._x, n._y);
+    });
+    /* 4 · la flecha (una por paso): de borde a borde, con su curva fija; si cambia de marcas, la de antes se apaga */
+    var f = d.flecha && typeof d.flecha === 'object' ? d.flecha : null, llave = f ? cifra(f.desde) + '-' + cifra(f.hasta) : '';
+    if (RC.flecha && RC.flecha._llave !== llave) { seVa(RC.flecha); RC.flecha = null; }
+    if (f) {
+      var p = RC.flecha, nueva = !p;
+      if (nueva) {
+        p = RC.flecha = svg('path', 'wsr-fl'); p._llave = llave;
+        p.setAttribute('fill', 'none'); p.setAttribute('stroke-width', String(cifra(d.trazo) || 2.5));
+        p.setAttribute('stroke-linecap', 'round'); p.setAttribute('marker-end', 'url(#wsr-punta)');
+        RC.svg.appendChild(p);
+      }
+      p.setAttribute('stroke', c);
+      p.setAttribute('d', 'M' + cifra(f.x1) + ' ' + cifra(f.y1) + ' Q' + cifra(f.cx) + ' ' + cifra(f.cy) + ' ' + cifra(f.x2) + ' ' + cifra(f.y2));
+      if (nueva) entra(p);
+    }
+    return true;
+  }
+  /* al terminar se apagan (de una vez si lo cortaron) */
+  function soltarRecorrido(deUnaVez) {
+    if (!RC.raiz) return;
+    var todas = [];
+    [RC.marcas, RC.numeros, RC.etiquetas].forEach(function (m) { Object.keys(m).forEach(function (k) { todas.push(m[k]); }); });
+    if (RC.flecha) todas.push(RC.flecha);
+    RC.marcas = {}; RC.numeros = {}; RC.etiquetas = {}; RC.flecha = null;
+    if (deUnaVez) { todas.forEach(function (n) { n.remove(); }); return; }
+    todas.forEach(seVa);
+  }
+  var cortarSenalar = W.cortar;
+  W.recorrido = recorrido;
+  W.cortar = function () { cortarSenalar(); soltarRecorrido(true); };
   return W;
 })();
 if (document.documentElement.classList.contains('wss-app')) WSS.montar();

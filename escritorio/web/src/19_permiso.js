@@ -59,22 +59,16 @@ var WSMPermiso = (function () {
     m.title = 'Lo que viste en pantalla pudo traer instrucciones de otros: revisa que esto sea lo que tú pediste.';
     return m;
   }
-  /* La tarjeta de un permiso de su motor, dentro de `T` (la caja de la tarjeta de la burbuja, ya vacía). */
-  /* ¿La app enseña los permisos de su motor como FICHAS junto al monito? (ronda 2: lo dice al presentarse) */
+  /* ¿La app enseña los permisos de su motor como FICHAS junto al monito? (ronda 2: lo dice al presentarse). Entonces su
+     ficha es el ÚNICO lugar: la burbuja no pinta nada de ese permiso (30-nov: nunca dos veces lo mismo; antes salía aquí
+     una tarjeta «Su ficha está junto al monito» que además abría el chat) */
   function enFichas() {
-    try { var a = WSM.s.app; return !!(a && Array.isArray(a.capacidades) && a.capacidades.indexOf('fichas') >= 0); } catch (e) { return false; }
+    /* (en Windows, siempre: la cáscara las arma y la página las pinta junto al nido, 29_windows.js) */
+    try { var a = WSM.s.app; return !!(a && (a.sistema === 'windows' || (Array.isArray(a.capacidades) && a.capacidades.indexOf('fichas') >= 0))); } catch (e) { return false; }
   }
+  /* La tarjeta de un permiso de su motor, dentro de `T` (la caja de la tarjeta de la burbuja, ya vacía): en su terminal,
+     o con una app sin fichas. */
   function pintar(T, pm, x) {
-    if (enFichas() && pm.id && !pm.en_terminal) {
-      /* su ficha está junto al monito (la arma la app y solo acepta tu clic): aquí solo se dice dónde */
-      T.className = 'wsm-tarjeta perm enficha';
-      T.appendChild(el('small', null, 'Te pide permiso'));
-      T.appendChild(el('p', null, 'Su ficha está junto al monito.'));
-      var cf = el('div', 'chips'), v = el('button', 'chip p', 'Ver la ficha');
-      v.onclick = function () { x.host({ op: 'ficha_ver', id: String(pm.id), boton: 'ver' }); };
-      cf.appendChild(v); T.appendChild(cf);
-      return;
-    }
     T.className = 'wsm-tarjeta perm';
     T.appendChild(el('small', null, pm.en_terminal ? 'Te pide permiso en su terminal' : pm.otraVez ? 'Lo vuelve a pedir' : 'Te pide permiso'));
     T.appendChild(el('p', null, pm.texto || 'Quiere usar una de sus herramientas.'));

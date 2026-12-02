@@ -64,6 +64,8 @@ final class Actuar: NSObject, NSMenuDelegate {
     /// Lo que quedó para después (el pedido exacto de cada ficha) y lo aprobado mientras otro agente tenía su turno.
     private var despues = Despues()
     private var enCola: [String] = []
+    /// A2 · las de `enCola` que aprobaste con «Hazlo y lo veo» (se ven en vivo cuando les toque).
+    private var vivosEnCola: Set<String> = []
     private var relojFichas: Timer?
     /// Sin tu clic en este rato, el agente deja de esperar (antes de que sus manos se cansen: manos_mcp, 130 s) y la
     /// ficha se queda para después.
@@ -87,6 +89,7 @@ final class Actuar: NSObject, NSMenuDelegate {
     private let menuSeguridad = NSMenu(title: "Seguridad para actuar")
     private let menuPuede = NSMenu(title: "Puede hacer cosas en mi Mac")
     private let menuRecordado = NSMenu(title: "Lo que hace sin preguntar")
+    private let menuTocar = NSMenu(title: Interruptor.titulo)
     #if PERSONA_DE_PRUEBA
     private var personaDePruebaReloj: Timer?
     #endif
@@ -156,8 +159,11 @@ final class Actuar: NSObject, NSMenuDelegate {
                 if let m = v["modo"].flatMap(Modo.init(rawValue:)), m != .conTuCursor { portero.modos[k] = m }
                 // «preguntando» solo hace que te PREGUNTE cada vez (y con tu cursor no existe en A0)
                 if let r = v["mouse"].flatMap(MouseAgente.init(rawValue:)) { portero.mouse[k] = r }
+                // A2 · «Puede tocar y desplazar»: solo lo que tú prendiste (de fábrica, nadie)
+                if v["tocar"] == "si" { portero.puedeTocar.insert(k) }
             }
         }
+        portero.alCambiarTocar = { [weak self] in self?.guardarAjustes() }
         guardarConfianzas()
         // ronda 2 (H-2): lo que el socio recordó («no me preguntes…»); el portero avisa cuando cambia y aquí se guarda
         let rec = ruta(AlmacenRecordados.archivo)
@@ -181,6 +187,7 @@ final class Actuar: NSObject, NSMenuDelegate {
         for (k, m) in portero.mouse { a[k, default: [:]]["mouse"] = m.rawValue }
         for k in puede.solo { a[k, default: [:]]["actuar"] = "si" }
         for k in puede.apagados { a[k, default: [:]]["actuar"] = "no" }
+        for k in portero.puedeTocar { a[k, default: [:]]["tocar"] = "si" }
         escribirJSON("ajustes.json", ["version": 2, "agentes": a, "actuar_todos": puede.todos, "sonido_fichas": ajustesBandeja.sonido])
     }
 
@@ -223,8 +230,9 @@ final class Actuar: NSObject, NSMenuDelegate {
 
     // MARK: el turno y lo que leyó
 
-    func abrirTurno(_ id: String, agente: String, foto: FotoDelMomento?) {
-        portero.abrirTurno(id, agente: agente)
+    func abrirTurno(_ id: String, agente: String, foto: FotoDelMomento?, mensaje: String? = nil) {
+        portero.abrirTurno(id, agente: agente, mensaje: mensaje)
+        Tocar.parado = false
         if let f = foto, f.seleccion != nil {     // tu mensaje llevó una selección: también es leer tu pantalla
             portero.leyo(Fuente(app: f.app, bundle: f.bundle, ventana: f.ventana, sitio: Destino.host(f.url), tipo: "seleccion"))
             guardarLecturas()
@@ -248,7 +256,7 @@ final class Actuar: NSObject, NSMenuDelegate {
         // lo que aprobaste mientras otro agente tenía su turno: ahora
         let cola = enCola
         enCola = []
-        for id in cola { if let e = esperas[id] { aprobarDespues(id, e, casilla: false) } }
+        for id in cola { if let e = esperas[id] { aprobarDespues(id, e, casilla: false, vivo: vivosEnCola.remove(id) != nil) } }
     }
 
     /// Las manos leyeron la ventana del turno (leer_ventana, ver_pantalla o lo de enfrente con datos).
@@ -349,6 +357,8 @@ final class Actuar: NSObject, NSMenuDelegate {
             p = elemento(atributo(x, kAXParentAttribute))
             vueltas += 1
         }
+        // A2 · lo que el portero necesita para TOCAR: sus puertas, si se ve, su página más cercana (un marco incrustado)
+        Tocar.completar(&d, el)
         return d
     }
 
@@ -428,6 +438,7 @@ final class Actuar: NSObject, NSMenuDelegate {
         d.ventanaId = o.ventana
         d.propia = o.pid == getpid()
         d.navegador = Clasificador.navegadores.contains(o.bundle)     // sin dirección legible: «sitio desconocido»
+        #if PANTALLA_MANOS
         if Permiso.accesibilidad.concedido {
             let ax = AXUIElementCreateApplication(o.pid)
             var ventanas: [AXUIElement] = []
@@ -439,6 +450,8 @@ final class Actuar: NSObject, NSMenuDelegate {
                 d.url = monito.manos?.urlDe(Element(w))?.absoluteString
             }
         }
+        #endif
+        // (sin las manos de pantalla, de la ventana solo lo que dice el sistema sin permisos: su app y su número)
         return d
     }
 
@@ -510,6 +523,12 @@ final class Actuar: NSObject, NSMenuDelegate {
             if el == nil, t == .escribir, p.elemento == nil, p.texto == nil {
                 el = Actuar.elemento(Actuar.atributo(AXUIElementCreateApplication(base.pid), kAXFocusedUIElementAttribute))
             }
+            // A2 · desplazar: hasta un texto (lo busca la app) o, sin elemento, la página o la lista de la ventana del turno
+            if el == nil, t == .desplazar {
+                if let h = p.hasta { el = m.buscarLeido(h) }
+                else if p.elemento == nil, p.texto == nil, let w = ventanaAX(base) { el = Actuar.areaQueDesplaza(w) }
+            }
+            elementoTocado = el
             guard let e = el else { return ([], "No encontré ese elemento en la ventana: llama a leer_ventana() y usa sus números (o su texto).") }
             return ([Actuar.destino(de: e, base: base)], nil)
         }
@@ -524,7 +543,8 @@ final class Actuar: NSObject, NSMenuDelegate {
             // E5: la primera vez es UNA ficha (prender + hacer). Sin turno o sin agente no hay a quién ofrecérselo; y si
             // el socio lo APAGÓ para este agente a propósito, no se le vuelve a ofrecer.
             guard !ensayo, !agente.isEmpty, portero.turno != nil, !puede.apagado(agente) else {
-                fin(200, ["ok": false, "error": "Este agente no puede hacer cosas en la Mac del socio: enséñale dónde con senalar(). "
+                fin(200, ["ok": false, "error": "Este agente no puede hacer cosas en la Mac del socio"
+                          + (PantallaManos.prendida ? ": enséñale dónde con senalar(). " : ". ")
                           + "Si él quiere, lo prende en el menú de Compañero, su carita en la barra de menú («Puede hacer cosas en mi Mac»)."])
                 return
             }
@@ -537,8 +557,13 @@ final class Actuar: NSObject, NSMenuDelegate {
         }
         let (ds, err) = destinos(p)
         if err == "falta_accesibilidad" {
+            #if PANTALLA_MANOS
             monito.manos.permisos.pedir(.actuar)
             fin(200, ["ok": false, "falta": Permiso.accesibilidad.rawValue, "texto": Para.actuar.paraElAgente])
+            #else
+            // sin las manos de pantalla no se lee la ventana ni se pide Accesibilidad: no hay tarjeta de permiso
+            fin(200, ["ok": false, "error": "Eso necesita ver su pantalla, y Compañero ya no la mira. Pídele la ruta del archivo o que lo arrastre al monito."])
+            #endif
             return
         }
         if let e = err { fin(200, ["ok": false, "error": e]); return }
@@ -553,13 +578,89 @@ final class Actuar: NSObject, NSMenuDelegate {
                 // lo recordado es de todos, pero este agente todavía no puede: su primera ficha (al «Sí», se vuelve a pedir)
                 enseñarFicha(nil, f, p, args, quien, primera: true, fin)
             } else if let a = r.autorizacion {
-                hacer(a, p, quien, modo: Modo(rawValue: p.modo ?? "") ?? portero.modo(de: agente), porConfianza: true, agente: agente, fin)
+                hacer(a, p, quien, modo: modoDe(p, agente: agente), porConfianza: true, agente: agente, fin)
             } else { fin(200, ["ok": false, "error": r.motivo]) }
-        case .senalar:
+        case .senalar, .sinPuerta:      // (A2 · «no tiene puerta»: se dice y se señala; nunca se intenta por otro camino)
             senalarDestino(ds, r.motivo, fin)
         case .negado, .libre:
             fin(200, ["ok": r.salida == .libre, "texto": r.motivo, "color": r.color.rawValue])
         }
+    }
+
+    /// A2 · el elemento del último pedido de tocar (el que resolvió `destinos`): la mano toca ESE.
+    private var elementoTocado: AXUIElement?
+    /// A2 · MF-5 · el ensayo de tocar (`--tocar ensayo`, o `--tocar` con `--actuar ensayo`): el portero juzga como de
+    /// verdad (A1: las mismas fichas), la mano relee y el fantasma vuela, pero NADA se hace de verdad: ni la llamada de
+    /// accesibilidad ni abrir. Lo pone Monito al arrancar, según el cerco (CercoMano).
+    var soloEnsayo = false
+    /// Lo último que se le dijo a la burbuja de quién puede hacer cosas: la ventana del chat grande lo pide al abrir.
+    private(set) var disponibleJS: String?
+
+    /// La página (o, si no hay, la primera área con barra) de una ventana: lo que se desplaza con «baja».
+    static func areaQueDesplaza(_ w: AXUIElement) -> AXUIElement? {
+        var cola = [w], vistos = 0
+        var area: AXUIElement? = nil
+        while !cola.isEmpty, vistos < 600 {
+            let e = cola.removeFirst()
+            vistos += 1
+            let r = cadena(e, kAXRoleAttribute)
+            if r == "AXWebArea" { return e }
+            if r == "AXScrollArea", area == nil, Tocar.barraDe(e) != nil { area = e }
+            cola.append(contentsOf: Tocar.hijos(e))
+        }
+        return area
+    }
+
+    /// A2 · el modo con que se PRESENTA una acción. Al tocar, el agente no lo elige (delta 1: su «modo» solo puede volverse
+    /// una oferta en la ficha): manda lo tuyo, tu «Hazlo y lo veo» esa vez (`vivo`) o tu píldora / lo de fábrica (`base`:
+    /// lo que el portero ya calculó con eso). Lo demás (abrir, de A1) sigue como estaba.
+    func modoDe(_ p: PedidoAccion, agente: String, vivo: Bool = false, base: Modo? = nil) -> Modo {
+        if vivo { return .aLaVista }
+        if p.tipoConocido?.deToque == true { return base ?? portero.modo(de: agente) }
+        return Modo(rawValue: p.modo ?? "") ?? base ?? portero.modo(de: agente)
+    }
+
+    /// El modo fijo de un agente (la pastilla «Callado | Míralo» de su burbuja, o el menú): solo presentación.
+    func cambiarModo(_ a: String, _ m: Modo) {
+        guard m == .segundoPlano || m == .aLaVista, !a.isEmpty else { return }
+        // (A2: el modo también tiene UN dueño, ModosApp —modos.json—, que se lo proyecta al portero y a la burbuja)
+        if let mo = monito.bandeja?.modos { mo.elegir(m, agente: a); return }
+        portero.modos[a] = m
+        guardarAjustes()
+        monito.jsManos("WSMActuar.modo(\(Permisos.json(["agente": a, "modo": m.rawValue])))")
+    }
+
+    /// A2 · DE VERDAD: tocar (la mano, Tocar.swift). El portero ya gastó el OK con el destino de ahora. La presentación
+    /// (callado o en vivo) se calcula aparte del veredicto; la bitácora y el aviso salen SIEMPRE, en los dos modos.
+    private func tocarDeVerdad(_ aut: String, _ p: PedidoAccion, _ d: Destino, _ el: AXUIElement, modo: Modo, agente: String, _ quien: Llamador,
+                               _ fin: @escaping (Int, [String: Any]) -> Void) {
+        let color = portero.clasificar(p, [d]).color
+        let venia = Venia.revisar(mensaje: portero.mensaje, tipo: p.tipoConocido ?? .presionar, destino: d, pedido: p)
+        let visible = Tocar.ventanaVisible?(d) ?? Actuar.seVe(d)
+        let pres = Presentar.decidir(elegido: portero.modo(de: agente), porFicha: modo == .aLaVista && portero.modo(de: agente) != .aLaVista,
+                                     color: color == .amarillo && !venia ? .naranja : color, tipo: p.tipoConocido,
+                                     trasSinCambio: portero.veraLaSiguiente(agente), ventanaVisible: visible, enLlamada: Tocar.enLlamada?() ?? false)
+        Tocar.hacer(Tocar.Pedido(autorizacion: aut, agente: agente, pedido: p, destino: d, elemento: el, presentacion: pres, venia: venia,
+                                 esperar: portero.esperaDeRitmo(), ensayo: soloEnsayo)) { [weak self] r in
+            guard let self = self else { return }
+            self.portero.anotarToque(r.registro)
+            self.volcar(quien)
+            let id = UUID().uuidString.lowercased()
+            self.hechos[id] = HechoAviso(texto: r.socio, ensayo: false, marco: d.marco)
+            // el aviso tranquilo «hice X» (siempre: aunque el agente o la página pidan «calladito»). Con quien presenta
+            // puesto (el carril de los dos modos), la línea «hice X» es SU ficha de la bandeja: le llegó por Tocar.alEvento
+            if Tocar.alEvento == nil { self.avisar(["id": id, "ensayo": false, "color": "", "texto": r.socio, "deshacer": false, "confianza": false,
+                         "ensename": d.marco != nil, "agente": agente, "toque": r.fase.rawValue, "modo": pres.modo.rawValue]) }
+            self.monito.jsManos("WSMActuar.toca('listo')")
+            self.aflojar()
+            fin(200, ["ok": r.hecho || r.fase == .ensayo, "texto": r.agente, "toque": r.fase.rawValue, "ensayo": r.fase == .ensayo])
+        }
+    }
+
+    /// ¿La ventana del elemento está en pantalla? (si no: no vuela el fantasma; se hace callado y se dice)
+    static func seVe(_ d: Destino) -> Bool {
+        guard d.ventanaId != 0, let l = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return true }
+        return l.contains { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value == d.ventanaId }
     }
 
     private func apretar() {
@@ -636,8 +737,9 @@ final class Actuar: NSObject, NSMenuDelegate {
                                  "agente": e.ficha.agente, "ficha": id])
         volcar(e.quien)
         fin(200, ["ok": false, "pendiente": true, "texto": texto])
+        // (A2 · MF-4: con un toque viaja la base de «venía en tu mensaje», el mensaje de ESTE turno, para rehacerlo igual)
         let g = PedidoGuardado(pedido: e.pedido, huellas: Huella.lote(ds, e.pedido.tipoConocido), agente: e.ficha.agente, tono: e.base.tono,
-                               guardado: Date())
+                               guardado: Date(), mensaje: e.pedido.tipoConocido?.deToque == true ? portero.mensaje : nil)
         if despues.guardar(id, g) {
             var b = e.primera ? e.base : TextoFicha.despues(e.base, e.ficha)
             b.estado = .despues
@@ -684,16 +786,17 @@ final class Actuar: NSObject, NSMenuDelegate {
             esperas[id] = nil
             monito.bandeja.quitar(id)
             monito.mandarAlPuente(["op": "mandar", "agente": e.ficha.agente, "texto": TextoFicha.otraVez(e.base), "sin_contexto": true])
-        case "hazlo":
+        case "hazlo", "a_la_vista":     // «Hazlo y lo veo»: la misma acción, presentada en vivo
             guard monito.bandeja.ficha(id)?.estado != .caducada else { return }
-            if e.fin != nil { aprobarAhora(id, e, casilla: casilla) } else { aprobarDespues(id, e, casilla: casilla) }
+            if e.fin != nil { aprobarAhora(id, e, casilla: casilla, vivo: boton == "a_la_vista") }
+            else { aprobarDespues(id, e, casilla: casilla, vivo: boton == "a_la_vista") }
         default:
             break
         }
     }
 
     /// Tu clic con el agente esperando: el OK de siempre (se vuelve a leer el destino; vale una vez).
-    private func aprobarAhora(_ id: String, _ e: Espera, casilla: Bool) {
+    private func aprobarAhora(_ id: String, _ e: Espera, casilla: Bool, vivo: Bool = false) {
         guard let fin = e.fin else { return }
         esperas[id] = nil
         monito.bandeja.quitar(id)
@@ -702,11 +805,14 @@ final class Actuar: NSObject, NSMenuDelegate {
         if e.primera { cambiarPuede(agente, true, paraTodos: casilla, desde: "su primera ficha (un clic suyo)") }
         guard let t = e.tarjeta else { atender(e.args, quien: e.quien, fin); return }      // lo recordado: ahora que puede, se hace
         let ds = destinos(e.pedido).0
-        let res = portero.responder(t.id, "hazlo", recordar: !e.primera && casilla, ahora: ds)
+        // «Hazlo y lo veo» (A2) responde a_la_vista: la misma acción, presentada en vivo; el veredicto no cambia
+        let res = vivo ? portero.responder(t.id, "a_la_vista", recordar: !e.primera && casilla, ahora: ds)
+                       : portero.responder(t.id, "hazlo", recordar: !e.primera && casilla, ahora: ds)
         volcar(e.quien)
         guardarConfianzas()
         if let a = res.autorizacion {
-            hacer(a, e.pedido, e.quien, modo: Modo(rawValue: e.pedido.modo ?? "") ?? t.modo, porConfianza: false, agente: agente, fin)
+            // «Hazlo y lo veo»: la misma acción, presentada en vivo esa vez (el veredicto no cambia)
+            hacer(a, e.pedido, e.quien, modo: modoDe(e.pedido, agente: agente, vivo: vivo, base: t.modo), porConfianza: false, agente: agente, fin)
         } else {
             fin(200, ["ok": false, "texto": res.motivo])
         }
@@ -715,7 +821,7 @@ final class Actuar: NSObject, NSMenuDelegate {
 
     /// Tu clic cuando ya nadie espera (P2-b): la app lo hace directo, sin despertar al agente. El pedido guardado sale
     /// UNA vez y solo si lo que se abriría sigue siendo lo mismo; el portero lo vuelve a clasificar con lo de hoy.
-    private func aprobarDespues(_ id: String, _ e: Espera, casilla: Bool) {
+    private func aprobarDespues(_ id: String, _ e: Espera, casilla: Bool, vivo: Bool = false) {
         let ds = destinos(e.pedido).0
         switch despues.tomar(id, ahora: Huella.lote(ds, e.pedido.tipoConocido)) {
         case .noEsta:
@@ -728,6 +834,7 @@ final class Actuar: NSObject, NSMenuDelegate {
                 // otro agente tiene su turno: tu clic vale, se hace en cuanto termine
                 despues.guardar(id, g)
                 if !enCola.contains(id) { enCola.append(id) }
+                if vivo { vivosEnCola.insert(id) }                         // (y tu «Hazlo y lo veo» viaja con él)
                 var b = monito.bandeja.ficha(id) ?? e.base
                 b.pie = "Dijiste que sí: lo hago en cuanto termine \(nombreDe(portero.agente))"
                 ponerFicha(b)
@@ -743,7 +850,7 @@ final class Actuar: NSObject, NSMenuDelegate {
                 esperas[id] = x
                 ponerFicha(TextoFicha.caducada(e.base, motivo: motivo))
             }
-            hacerGuardado(g, destinos: ds, quien: e.quien, yaNo: yaNo)
+            hacerGuardado(g, destinos: ds, quien: e.quien, yaNo: yaNo, vivo: vivo)
         }
     }
 
@@ -752,7 +859,7 @@ final class Actuar: NSObject, NSMenuDelegate {
     /// la mano lo hace. Si hoy es más delicado (coral) que cuando lo viste, no se hace: `yaNo(por qué)`.
     /// (Sin `private`: junto5. También lo usan las fichas de trabajo que se quedaron para después: Trabajo.hacerDespues.)
     /// `hecho`: cómo terminó la mano (si llegó a hacerse).
-    func hacerGuardado(_ g0: PedidoGuardado, destinos ds: [Destino], quien: Llamador, yaNo: (String) -> Void,
+    func hacerGuardado(_ g0: PedidoGuardado, destinos ds: [Destino], quien: Llamador, yaNo: (String) -> Void, vivo: Bool = false,
                        hecho: ((Bool, String) -> Void)? = nil) {
         // (lo que pidió el SOCIO con su clic en un enlace del chat no depende de que el agente pueda hacer cosas: M-5)
         guard g0.delSocio || prendido(para: g0.agente) else { yaNo("ese agente ya no puede hacer cosas en tu Mac"); return }
@@ -763,13 +870,18 @@ final class Actuar: NSObject, NSMenuDelegate {
             g.pedido = p
         }
         let propio = portero.turno == nil
-        if propio { portero.abrirTurno("ficha-" + UUID().uuidString.lowercased().prefix(8), agente: g.agente) }
+        if propio {
+            // A2 · MF-4: el turno propio lleva la base de «venía en tu mensaje» que se guardó con el pedido (exacta, una vez:
+            // el pedido guardado ya se tomó), y apaga el «parado» de un Esc Esc de antes: tu clic de ahora es un OK nuevo
+            portero.abrirTurno("ficha-" + UUID().uuidString.lowercased().prefix(8), agente: g.agente, mensaje: g.mensaje)
+            Tocar.parado = false
+        }
         defer { if propio { portero.cerrarTurno(); volcar(quien) } }
         let r = portero.pedir(g.pedido, destinos: ds)
         volcar(quien)
         // nadie espera: el agente no se despierta
         let mudo: (Int, [String: Any]) -> Void = { _, d in hecho?((d["ok"] as? Bool) ?? false, (d["texto"] as? String) ?? (d["error"] as? String) ?? "") }
-        let modo = Modo(rawValue: g.pedido.modo ?? "") ?? portero.modo(de: g.agente)
+        let modo = modoDe(g.pedido, agente: g.agente, vivo: vivo)     // (A2: al tocar, lo tuyo; «Hazlo y lo veo» esa vez)
         switch r.salida {
         case .tarjeta:
             guard let t = r.tarjeta else { yaNo(r.motivo); return }
@@ -779,7 +891,8 @@ final class Actuar: NSObject, NSMenuDelegate {
                 yaNo("ahora es más delicado que cuando lo viste" + ((r.ficha?.motivo ?? "").isEmpty ? "" : ": " + (r.ficha?.motivo ?? "")))
                 return
             }
-            let res = portero.responder(t.id, "hazlo", ahora: ds)
+            // («Hazlo y lo veo» contesta a_la_vista: la misma acción, presentada en vivo; el veredicto no cambia)
+            let res = vivo ? portero.responder(t.id, "a_la_vista", ahora: ds) : portero.responder(t.id, "hazlo", ahora: ds)
             volcar(quien)
             if let a = res.autorizacion { hacer(a, g.pedido, quien, modo: modo, porConfianza: false, agente: g.agente, mudo) }
             else { yaNo(res.motivo) }
@@ -895,35 +1008,41 @@ final class Actuar: NSObject, NSMenuDelegate {
             fin(200, ["ok": false, "texto": e.motivo])
             return
         }
+        // A2 · DE VERDAD: tocar (Tocar.swift), solo con la mano de tocar prendida y para el elemento que se acaba de leer
+        if !e.ensayo, portero.manoDeTocar, p.tipoConocido?.deToque == true, let d = ds.first, let el = elementoTocado {
+            tocarDeVerdad(a, p, d, el, modo: modo, agente: agente, quien, fin)
+            return
+        }
         // A1 · DE VERDAD: abrir (la mano). El portero ya gastó el OK con el destino de ahora.
-        if !e.ensayo, p.tipoConocido == .abrir, let d = ds.first {
+        if !e.ensayo, !soloEnsayo, p.tipoConocido == .abrir, let d = ds.first {
             abrirDeVerdad(d, modo: modo, porConfianza: porConfianza, agente: agente, quien, fin)
             return
         }
         let (titulo, que) = ArmarTarjeta.que(p.tipoConocido ?? .presionar, ds)
         _ = titulo
         let id = UUID().uuidString.lowercased()
-        hechos[id] = HechoAviso(texto: que, ensayo: e.ensayo, marco: ds.first?.marco)
+        let ensayo = e.ensayo || soloEnsayo                          // (MF-5: en el ensayo de tocar, abrir tampoco se hace)
+        hechos[id] = HechoAviso(texto: que, ensayo: ensayo, marco: ds.first?.marco)
         let est = Deshacer.estrategia(p.tipoConocido ?? .presionar, ds.first ?? Destino())
-        let aviso: [String: Any] = ["id": id, "ensayo": e.ensayo, "color": porConfianza ? "amarillo" : "",
-                                    "texto": (e.ensayo ? "Ensayo · lo habría hecho" + (modo == .segundoPlano ? " en segundo plano" : "") + ": " : "Hecho: ") + que
+        let aviso: [String: Any] = ["id": id, "ensayo": ensayo, "color": porConfianza ? "amarillo" : "",
+                                    "texto": (ensayo ? "Ensayo · lo habría hecho" + (modo == .segundoPlano ? " en segundo plano" : "") + ": " : "Hecho: ") + que
                                         + (p.tipoConocido == .abrir && !ComoAbrir.activar(modo) ? " (sin traerla al frente)" : ""),
                                     "deshacer": est != .ninguna, "confianza": porConfianza, "ensename": !(ds.first?.marco == nil),
                                     "agente": agente]
         avisar(aviso)
         monito.jsManos("WSMActuar.toca('listo')")                    // el monito te toca: terminó
-        let decir = e.ensayo
+        let decir = ensayo
             ? "Ensayo: el socio dijo que sí, pero en esta versión no se hace de verdad (\(que)). Díselo en una frase; el monito le ofrece enseñarle dónde."
             : "Listo: \(que)."
         if modo == .aLaVista, let d = ds.first, let m = d.marco {
-            monito.senalar([Objetivo(marco: m, etiqueta: e.ensayo ? "Aquí: lo haces tú" : "Aquí", punto: false)]) { [weak self] _ in
+            monito.senalar([Objetivo(marco: m, etiqueta: ensayo ? "Aquí: lo haces tú" : "Aquí", punto: false)]) { [weak self] _ in
                 self?.aflojar()
-                fin(200, ["ok": true, "texto": decir, "ensayo": e.ensayo])
+                fin(200, ["ok": true, "texto": decir, "ensayo": ensayo])
             }
             return
         }
         aflojar()
-        fin(200, ["ok": true, "texto": decir, "ensayo": e.ensayo])
+        fin(200, ["ok": true, "texto": decir, "ensayo": ensayo])
     }
 
     /// A1 · abrir DE VERDAD (Hacer.swift): en segundo plano sin quitarte el foco (o, a la vista, al frente y el monito
@@ -1030,12 +1149,15 @@ final class Actuar: NSObject, NSMenuDelegate {
     /// Las fichas que quedaron para después no se tocan (nadie las está haciendo). Un clic en el monito ya NO llega aquí.
     func panico(_ por: String) {
         generacion += 1                                               // lo que la mano esté abriendo, se cierra al llegar
+        Tocar.parado = true                                           // A2: lo que esté por tocarse ya no se toca
         for (id, e) in esperas where e.fin != nil {
             esperas[id] = nil
             monito.bandeja.quitar(id)
             e.fin?(200, ["ok": false, "texto": "El socio paró todo (\(por)). No lo hice; no lo vuelvas a intentar si él no lo pide."])
         }
+        monito.bandeja?.modos.parar(por)                              // A2: el fantasma (o su repetición) también se quita
         monito.manos?.trabajo.cerrar("panico")                        // carril 6: su ficha de trabajo también se cierra
+        monito.manos?.guia.quitar(.parar)                             // y un recorrido a la vista (sus marcas y su globo)
         let n = portero.panico()
         portero.registro.append(["cuando": ISO8601DateFormatter().string(from: Date()), "tipo": "panico", "resultado": "parado",
                                  "motivo": por, "cancelo": n, "turno": portero.turno ?? "", "agente": portero.agente])
@@ -1056,6 +1178,7 @@ final class Actuar: NSObject, NSMenuDelegate {
             guard let m = (d["modo"] as? String).flatMap(Modo.init(rawValue:)), m != .conTuCursor else { return }
             let a = (d["agente"] as? String) ?? portero.agente
             guard !a.isEmpty else { return }
+            if m == .segundoPlano || m == .aLaVista, let mo = monito.bandeja?.modos { mo.elegir(m, agente: a); return }   // A2: un dueño
             portero.modos[a] = m
             guardarAjustes()
             monito.jsManos("WSMActuar.modo(\(Permisos.json(["agente": a, "modo": m.rawValue])))")
@@ -1109,7 +1232,10 @@ final class Actuar: NSObject, NSMenuDelegate {
         let modos = Dictionary(lista.map { ($0.id, portero.modo(de: $0.id).rawValue) }, uniquingKeysWith: { x, _ in x })
         var d: [String: Any] = ["prendido": prendido, "etapa": etapa, "modos": modos]
         if !ensayo { d["agentes"] = agentesQuePueden }               // el interruptor, solo para el que puede
-        monito.jsManos("WSMActuar.disponible(\(Permisos.json(d)))")
+        // (A2: también a la ventana del chat grande, donde la píldora vive cuando está abierto en grande)
+        let js = "typeof WSMActuar!=='undefined'&&WSMActuar.disponible(\(Permisos.json(d)))"
+        disponibleJS = js
+        monito.jsAbierto(js)
     }
 
     // MARK: Automatización (Apple Events): una vez por app, solo cuando una acción la necesite
@@ -1126,11 +1252,22 @@ final class Actuar: NSObject, NSMenuDelegate {
     // MARK: el menú del monito: «Seguridad para actuar»
 
     func agregarAlMenu(_ m: NSMenu) {
+        // «Cómo hace las cosas» (Callado | Míralo) ya no está en el menú: lo decide el agente (28-nov), como en la burbuja
         let p = NSMenuItem(title: "Puede hacer cosas en mi Mac", action: nil, keyEquivalent: "")
-        p.toolTip = "Abrir apps, archivos, carpetas y páginas por ti. Se prende una vez para todos tus agentes y se apaga por agente."
+        p.toolTip = Actuar.quePuede + " Se prende una vez para todos tus agentes y se apaga por agente."
         menuPuede.delegate = self
         p.submenu = menuPuede
         m.addItem(p)
+        // A2 · «Puede tocar y desplazar»: UN dueño, el permiso por agente del portero (ajustes.json). Aquí se ve por agente
+        // y se cambia de un clic; «Todos mis agentes» los pone a todos igual. También lo prende tu clic en su primera ficha
+        // de tocar. Solo sale con la mano de tocar prendida (--tocar): sin ella no hay nada que prender.
+        if portero.manoDeTocar {
+            let t = NSMenuItem(title: Interruptor.titulo, action: nil, keyEquivalent: "")
+            t.toolTip = "Que tu agente apriete, escriba y desplace por ti, preguntándote en una ficha. Tu mouse siempre es tuyo."
+            menuTocar.delegate = self
+            t.submenu = menuTocar
+            m.addItem(t)
+        }
         // H-2: lo que recordaste («no me preguntes para…»), a la vista y con «Quitar»
         let rec = NSMenuItem(title: "Lo que hace sin preguntar", action: nil, keyEquivalent: "")
         rec.toolTip = "Lo que marcaste con «No me preguntes para…». Lo que sale de tu compu o no se deshace nunca aparece aquí."
@@ -1142,15 +1279,27 @@ final class Actuar: NSObject, NSMenuDelegate {
         son.state = ajustesBandeja.sonido ? .on : .off
         son.toolTip = "Apagado de fábrica. El monito brinca y enseña su número de todos modos."
         m.addItem(son)
+        #if PANTALLA_MANOS
+        // (lo que leyó de tu pantalla, los vetados de «no mirar · no tocar» y «Puede tomar mi mouse»: sin las manos de
+        // pantalla no aplica)
         let it = NSMenuItem(title: "Seguridad para actuar", action: nil, keyEquivalent: "")
         menuSeguridad.delegate = self
         it.submenu = menuSeguridad
         m.addItem(it)
+        #endif
     }
+
+    /// Lo que hace por ti con «Puede hacer cosas en mi Mac» (sin las manos de pantalla: tus documentos y el borrador).
+    #if PANTALLA_MANOS
+    static let quePuede = "Abrir apps, archivos, carpetas y páginas por ti."
+    #else
+    static let quePuede = "Abrir tus documentos y dejarte borradores de correo (nunca los envía)."
+    #endif
 
     nonisolated func menuNeedsUpdate(_ menu: NSMenu) {
         MainActor.assumeIsolated {
-            if menu === menuPuede { rehacerMenuPuede() } else if menu === menuRecordado { rehacerMenuRecordado() } else { rehacerMenu() }
+            if menu === menuPuede { rehacerMenuPuede() } else if menu === menuRecordado { rehacerMenuRecordado() }
+            else if menu === menuTocar { rehacerMenuTocar() } else { rehacerMenu() }
         }
     }
 
@@ -1159,7 +1308,7 @@ final class Actuar: NSObject, NSMenuDelegate {
         let m = menuPuede
         m.removeAllItems()
         m.autoenablesItems = false
-        m.addItem(item("Abre apps, archivos, carpetas y páginas por ti. Te pregunta en una ficha; lo que marques, ya no.", nil))
+        m.addItem(item(Actuar.quePuede + " Te pregunta en una ficha; lo que marques, ya no.", nil))
         if ensayo { m.addItem(item("Ahora está en ensayo: nada se hace de verdad.", nil)) }
         m.addItem(.separator())
         m.addItem(item("Todos mis agentes", #selector(alternarPuedeTodos), nil, on: puede.todos, activo: !ensayo))
@@ -1167,6 +1316,48 @@ final class Actuar: NSObject, NSMenuDelegate {
         let lista = agentes.isEmpty ? (portero.agente.isEmpty ? [] : [(id: portero.agente, nombre: portero.agente)]) : agentes
         if lista.isEmpty { m.addItem(item("Tus agentes salen aquí cuando abres la burbuja (⌥ Espacio).", nil)) }
         for a in lista { m.addItem(item(a.nombre, #selector(alternarPuede(_:)), a.id, on: puede.puede(a.id), activo: !ensayo)) }
+    }
+
+    /// A2 · «Puede tocar y desplazar»: una palomita por agente y «Todos mis agentes» (los pone a todos igual de un clic).
+    /// Es el único lugar del menú que lo cambia: no hay otro interruptor escondido.
+    private func rehacerMenuTocar() {
+        let m = menuTocar
+        m.removeAllItems()
+        m.autoenablesItems = false
+        m.addItem(item("Aprieta, escribe y desplaza por ti. Te pregunta en una ficha; tu mouse siempre es tuyo.", nil))
+        m.addItem(.separator())
+        let lista = listaTocar
+        m.addItem(item("Todos mis agentes", #selector(alternarTocarTodos), nil, on: Actuar.todosTocan(lista.map { $0.id }, portero.puedeTocar),
+                       activo: !lista.isEmpty))
+        m.addItem(.separator())
+        if lista.isEmpty { m.addItem(item("Tus agentes salen aquí cuando abres la burbuja (⌥ Espacio).", nil)) }
+        for a in lista { m.addItem(item(a.nombre, #selector(alternarTocar(_:)), a.id, on: portero.puedeTocar.contains(a.id))) }
+    }
+
+    private var listaTocar: [(id: String, nombre: String)] {
+        agentes.isEmpty ? (portero.agente.isEmpty ? [] : [(id: portero.agente, nombre: portero.agente)]) : agentes
+    }
+
+    /// «Todos mis agentes» está marcado si TODOS pueden (con uno solo apagado, no).
+    static func todosTocan(_ ids: [String], _ pueden: Set<String>) -> Bool { !ids.isEmpty && ids.allSatisfy { pueden.contains($0) } }
+
+    @objc func alternarTocar(_ i: NSMenuItem) {
+        guard let a = i.representedObject as? String else { return }
+        ponerTocar([a], !portero.puedeTocar.contains(a))
+    }
+
+    @objc func alternarTocarTodos() {
+        let ids = listaTocar.map { $0.id }
+        ponerTocar(ids, !Actuar.todosTocan(ids, portero.puedeTocar))
+    }
+
+    /// El único camino del menú (un clic tuyo): el portero cambia el permiso de esos agentes y lo anota; ajustes.json lo
+    /// guarda. Si se apagó para el agente que estás viendo actuar, el fantasma se para (la mano no toca).
+    func ponerTocar(_ ids: [String], _ si: Bool) {
+        guard !ensayo else { return }
+        for a in ids where !a.isEmpty { portero.cambiarTocar(a, si) }
+        volcar()
+        if !si, let mo = monito.bandeja?.modos, let a = mo.deQuienVuela, ids.contains(a) { mo.parar("el interruptor del menú") }
     }
 
     /// «Lo que hace sin preguntar» (H-2): lo recordado, con «Quitar». Lo coral nunca llega aquí (el portero no lo recuerda).
@@ -1308,21 +1499,14 @@ final class Actuar: NSObject, NSMenuDelegate {
         m.addItem(.separator())
         let lista = agentes.isEmpty ? (portero.agente.isEmpty ? [] : [(id: portero.agente, nombre: portero.agente)]) : agentes
         if !lista.isEmpty {
-            let como = NSMenuItem(title: "Cómo hace las cosas", action: nil, keyEquivalent: "")
-            let s1 = NSMenu(); s1.autoenablesItems = false
             let raton = NSMenuItem(title: "Puede tomar mi mouse", action: nil, keyEquivalent: "")
             let s2 = NSMenu(); s2.autoenablesItems = false
             for a in lista {
-                let modo = portero.modo(de: a.id)
-                s1.addItem(item("\(a.nombre): en segundo plano", #selector(elegirModo(_:)), [a.id, Modo.segundoPlano.rawValue], on: modo == .segundoPlano))
-                s1.addItem(item("\(a.nombre): a la vista", #selector(elegirModo(_:)), [a.id, Modo.aLaVista.rawValue], on: modo == .aLaVista))
                 let r = portero.mouse(de: a.id)
                 s2.addItem(item("\(a.nombre): nunca", #selector(elegirMouse(_:)), [a.id, MouseAgente.nunca.rawValue], on: r == .nunca))
                 s2.addItem(item("\(a.nombre): preguntando", #selector(elegirMouse(_:)), [a.id, MouseAgente.preguntando.rawValue], on: r == .preguntando))
             }
-            como.submenu = s1
             raton.submenu = s2
-            m.addItem(como)
             m.addItem(raton)
             m.addItem(.separator())
         }
@@ -1364,6 +1548,7 @@ final class Actuar: NSObject, NSMenuDelegate {
 
     @objc func elegirModo(_ i: NSMenuItem) {
         guard let x = i.representedObject as? [String], x.count == 2, let m = Modo(rawValue: x[1]) else { return }
+        if m == .segundoPlano || m == .aLaVista, let mo = monito.bandeja?.modos { mo.elegir(m, agente: x[0]); return }   // A2: un dueño
         portero.modos[x[0]] = m
         guardarAjustes()
         monito.jsManos("WSMActuar.modo(\(Permisos.json(["agente": x[0], "modo": m.rawValue])))")
@@ -1471,9 +1656,11 @@ extension Actuar {
 #if PERSONA_DE_PRUEBA
 extension BandejaApp {
     /// Solo la copia de PRUEBA: su «persona» aprieta un botón de una ficha (con su armado de 0.6 s, como un clic; doblada
-    /// no se ve: primero un clic en el monito).
+    /// no se ve: primero un clic en el monito). Solo se ve la ficha ABIERTA: si es otra, primero toca su cabecita (se
+    /// abre y se arma; ese intento no cuenta).
     func personaDePrueba(_ id: String, _ b: String, casilla: Bool?) -> Bool {
-        guard !estado.plegada, let f = estado.vista().tarjetas.first(where: { $0.id == id }) else { return false }
+        guard !estado.plegada, let f = estado.vista().first(where: { $0.id == id }) else { return false }
+        if estado.abierta != id { abrir(id); return false }
         if b == f.principal.id, let v = vistoDesde[id], Date().timeIntervalSince(v) * 1000 < Double(f.armaMs) { return false }
         boton(id, b, casilla: casilla ?? vistas[id]?.casillaMarcada ?? false)
         return true

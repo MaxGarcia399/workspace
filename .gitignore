@@ -39,3 +39,5 @@ office-design/tilesets/
 # Lo regenera `dist/make-app.sh` (ese sí se versiona). El wrapper Tauri completo
 # vive fuera del repo (~/Desktop/workspace-desktop) porque su target/ son GB.
 dist/WORKSPACE.app/
+# lo que deja `swift build` al compilar el Compañero a mano
+escritorio/mac/.build/

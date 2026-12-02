@@ -25,6 +25,11 @@ FUENTES = [os.path.join(MAC, "Sources", "MonitoEscritorio", "Logica.swift"),
            os.path.join(MAC, "Herramientas", "portero.swift")]
 
 
+#: Las trampas atacan las manos de pantalla (actuar, tocar, su puerta local): con su interruptor prendido, como en la rama
+#: donde se afinan (Logica.swift · PantallaManos).
+BANDERAS = ["-D", "PANTALLA_MANOS"]
+
+
 class SinSwift(Exception):
     """No hay swiftc (o no es una Mac): el portero de verdad no se puede compilar aquí."""
 
@@ -34,7 +39,7 @@ def compilar(carpeta=None):
     sw = shutil.which("swiftc")
     if sys.platform != "darwin" or not sw:
         raise SinSwift("el portero necesita swiftc en una Mac")
-    h = hashlib.sha256()
+    h = hashlib.sha256(" ".join(BANDERAS).encode("utf-8"))
     for f in FUENTES:
         with open(f, "rb") as fh:
             h.update(fh.read())
@@ -45,7 +50,7 @@ def compilar(carpeta=None):
         return exe
     destino = ("arm64" if platform.machine() == "arm64" else "x86_64") + "-apple-macosx14.0"
     tmp = exe + ".%d.tmp" % os.getpid()
-    r = subprocess.run([sw, "-parse-as-library", "-target", destino] + FUENTES + ["-o", tmp],
+    r = subprocess.run([sw, "-parse-as-library", "-target", destino] + BANDERAS + FUENTES + ["-o", tmp],
                        capture_output=True, text=True, encoding="utf-8", timeout=600)
     if r.returncode != 0:
         raise RuntimeError("no compiló el portero:\n" + (r.stderr or r.stdout)[-3000:])

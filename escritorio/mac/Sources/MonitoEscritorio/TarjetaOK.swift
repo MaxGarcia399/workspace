@@ -4,8 +4,7 @@
 // con estas mismas piezas y las mismas reglas:
 //   · No toman el teclado (Enter no aprueba nada; nadie las contesta escribiendo) y no salen en las fotos de la pantalla.
 //   · Solo cuentan los clics de una persona (EventoReal: el mouse o el trackpad, no otro programa que mande eventos ni
-//     la accesibilidad); el botón se activa a los 0.6 s y lo coral se sostiene 1.5 s.
-//   · Enseñan ENTERO lo que se haría (sin recortar renglones).
+//     la accesibilidad); el botón se activa a los 0.6 s. Todo se contesta con UN clic: ya no hay «mantener apretado».
 import AppKit
 
 extension EventoReal {
@@ -27,16 +26,15 @@ final class PanelTarjeta: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// Un botón dibujado a mano (se ve igual en la foto de prueba) que acepta el primer clic sin activar la app. Con
-/// `sostener` > 0, hay que mantenerlo apretado ese tiempo (la barra se llena); si lo sueltas antes, no pasa nada.
+/// Un botón dibujado a mano (se ve igual en la foto de prueba) que acepta el primer clic sin activar la app. Un clic
+/// de una persona y listo (ya no se sostiene: diseño decidido, 28-nov).
 final class BotonTarjeta: NSView {
     var titulo: String { didSet { needsDisplay = true } }
     var primario: Bool
     var color: NSColor
     var activo = true { didSet { needsDisplay = true } }
-    /// 0…1: la barra de «se está armando» (0.6 s) o de «mantén» (1.5 s).
+    /// 0…1: la barra de «se está armando» (0.6 s).
     var progreso: CGFloat = 0 { didSet { needsDisplay = true } }
-    var sostener: TimeInterval = 0
     /// Su alto, su esquina y su letra (las fichas: 36 pt, relleno y grande).
     var alto: CGFloat = 32 { didSet { invalidateIntrinsicContentSize() } }
     var radio: CGFloat = 16
@@ -46,8 +44,6 @@ final class BotonTarjeta: NSView {
     var alPulsar: (() -> Void)?
     /// Un clic que no vino de una persona (otro programa lo mandó): no cuenta y se anota.
     var alRechazar: (() -> Void)?
-    private var apretadoDesde: Date?
-    private var reloj: Timer?
 
     init(_ titulo: String, primario: Bool = false, color: NSColor = .white) {
         self.titulo = titulo
@@ -98,32 +94,11 @@ final class BotonTarjeta: NSView {
     override func mouseDown(with e: NSEvent) {
         guard activo else { return }
         guard EventoReal.dePersona(e) else { alRechazar?(); return }
-        if sostener <= 0 { return }
-        apretadoDesde = Date()
-        reloj?.invalidate()
-        reloj = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] t in
-            MainActor.assumeIsolated {
-                guard let self = self, let d = self.apretadoDesde else { t.invalidate(); return }
-                let f = min(1, CGFloat(Date().timeIntervalSince(d) / self.sostener))
-                self.progreso = f
-                if f >= 1 {
-                    t.invalidate()
-                    self.apretadoDesde = nil
-                    self.alPulsar?()
-                }
-            }
-        }
     }
 
     override func mouseUp(with e: NSEvent) {
         guard activo else { return }
         guard EventoReal.dePersona(e) else { alRechazar?(); return }
-        if sostener > 0 {                        // lo soltaste antes de tiempo: no pasa nada
-            reloj?.invalidate()
-            apretadoDesde = nil
-            progreso = 0
-            return
-        }
         if bounds.contains(convert(e.locationInWindow, from: nil)) { alPulsar?() }
     }
 }
@@ -135,6 +110,9 @@ final class CasillaTarjeta: NSView {
     var color = NSColor(red: 0.95, green: 0.76, blue: 0.31, alpha: 1) { didSet { needsDisplay = true } }
     var resaltada = false { didSet { needsDisplay = true } }
     let texto: String
+    /// El ancho que le da quien la pone (si lo sabe): con él, un texto largo («No me preguntes para controles de video en
+    /// youtube.com», A2) baja a otro renglón en vez de cortarse.
+    var ancho: CGFloat? { didSet { invalidateIntrinsicContentSize() } }
     init(_ texto: String) {
         self.texto = texto
         super.init(frame: .zero)
@@ -144,7 +122,16 @@ final class CasillaTarjeta: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func accessibilityPerformPress() -> Bool { false }
     var alRechazar: (() -> Void)?
-    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 24) }
+    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: max(24, ceil(altoTexto(ancho.map { $0 - 25 }) + 6))) }
+    private var letra: [NSAttributedString.Key: Any] {
+        [.font: NSFont.systemFont(ofSize: 12.5, weight: resaltada ? .semibold : .regular),
+         .foregroundColor: resaltada ? NSColor(white: 0.96, alpha: 1) : NSColor(white: 0.78, alpha: 1)]
+    }
+    /// El alto del texto en ese ancho (sin ancho: un renglón).
+    private func altoTexto(_ w: CGFloat?) -> CGFloat {
+        guard let w = w, w > 0 else { return (texto as NSString).size(withAttributes: letra).height }
+        return (texto as NSString).boundingRect(with: NSSize(width: w, height: 400), options: [.usesLineFragmentOrigin], attributes: letra).height
+    }
     override func draw(_ r: NSRect) {
         let c = NSRect(x: 1, y: bounds.midY - 8, width: 16, height: 16)
         let p = NSBezierPath(roundedRect: c, xRadius: 5, yRadius: 5)
@@ -162,10 +149,8 @@ final class CasillaTarjeta: NSView {
             NSColor(white: 0.07, alpha: 1).setStroke()
             v.stroke()
         }
-        let a: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12.5, weight: resaltada ? .semibold : .regular),
-                                                .foregroundColor: resaltada ? NSColor(white: 0.96, alpha: 1) : NSColor(white: 0.78, alpha: 1)]
-        let alto = (texto as NSString).size(withAttributes: a).height
-        (texto as NSString).draw(in: NSRect(x: 25, y: bounds.midY - alto / 2, width: bounds.width - 25, height: alto + 1), withAttributes: a)
+        let alto = altoTexto(bounds.width - 25)
+        (texto as NSString).draw(in: NSRect(x: 25, y: bounds.midY - alto / 2, width: bounds.width - 25, height: alto + 1), withAttributes: letra)
     }
     override func mouseUp(with e: NSEvent) {
         guard EventoReal.dePersona(e) else { alRechazar?(); return }

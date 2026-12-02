@@ -33,7 +33,7 @@ Workspace organiza el trabajo. Las respuestas las produce el modelo que usa tu m
 
 Imagina que tienes un asistente para investigar y otro para trabajar en tus proyectos. Quieres que cada uno conserve sus instrucciones, lo que aprende y los pendientes de cada conversación. También quieres poder cambiar de herramienta de IA sin empezar a definirlos desde cero.
 
-Workspace reúne esas piezas en un menú de terminal. Desde ahí creas tus agentes, abres sus conversaciones y eliges con qué motor trabajan. La terminal es la ventana de texto donde escribes comandos y hablas con ellos.
+Workspace reúne esas piezas en un menú de terminal, el hub. Desde ahí creas tus agentes, eliges con qué motor trabajan y abres sus sesiones en el programa oficial de ese motor. La terminal es la ventana de texto donde escribes comandos y hablas con ellos.
 
 ![Mapa 2: agentes y cerebros](assets/readme/agentes-es.svg)
 
@@ -62,15 +62,21 @@ Esto comparte la memoria guardada. El historial completo del chat y las herramie
 
 | Sección | Para qué la abres |
 |---|---|
-| Inicio | Ver a tu agente, elegir su motor, conversar con él y abrir sus sesiones |
+| Inicio | Ver a tu agente, elegir su motor, abrir sus sesiones y mostrar u ocultar tu Compañero |
 | Agentes | Agregar, archivar o quitar un agente, y cambiar su cara, su tono y quién lo usa |
 | Motores | Comprobar cuáles tienes instalados y con sesión iniciada, y entrar a su cuenta |
-| Skills | Ver los procedimientos de tu agente y arrancarlos en su conversación |
+| Skills | Ver los procedimientos de tu agente y arrancarlos en una sesión nueva |
 | Calendario | Ver tus eventos y tareas |
 | Ajustes | Apariencia, permisos, usuarios, uso, actualizaciones y conexiones |
 | Ayuda | Las teclas, los comandos, el manual y lo nuevo |
 
 «? Guía» te enseña en cinco pasos dónde está cada cosa. Para empezar, basta con crear un agente y abrir una pestaña.
+
+### Tu Compañero de escritorio
+
+Workspace Compañero es una app pequeña que vive en una esquina de tu pantalla, en la Mac y en Windows. Le escribes a tus agentes sin dejar lo que haces. Te avisa con fichas que contestas con un clic, y cuando le pides un entregable te lo propone y solo lo encarga con tu clic. Lleva sus propias conversaciones, aparte de las de la terminal. Por ahora no mira ni señala tu pantalla.
+
+Lo abres en el hub, arriba en Inicio («Compañero»). En la Mac lo llamas con ⌥ Espacio y le hablas manteniendo ⌥ ⌘; en Windows lo llamas con Ctrl+Alt+Espacio y la voz todavía no está. Lo que trae en cada sistema: [Tu Compañero](manual/es/hub.md#tu-compañero).
 
 ### Tus archivos, permisos y costos
 
@@ -88,6 +94,8 @@ Workspace se distribuye con licencia MIT. El acceso a los motores y modelos pued
 ### Instalar y empezar
 
 Necesitas Python 3.9 o superior, Git y al menos un motor instalado con tu cuenta configurada. No necesitas instalar paquetes de Python con pip para el núcleo de Workspace.
+
+El Compañero es opcional. En la Mac necesita macOS 14 o más nuevo y las herramientas de línea de comandos de Apple (`xcode-select --install`; no hace falta Xcode): la primera vez se arma en tu Mac y tarda un par de minutos. En Windows usa el WebView2 de Microsoft, que trae Windows 11 (en Windows 10 llega con Edge). En Linux todavía no hay Compañero.
 
 <details>
 <summary>macOS o Linux</summary>
@@ -115,18 +123,13 @@ Después, escribe `workspace`, crea o carga un agente y abre una pestaña. Si al
 
 Las actualizaciones son automáticas por defecto. Puedes cambiarlas a solo avisar o apagarlas desde Actualizaciones. `workspace update` actualiza cuando tú quieras y `workspace update --rollback` vuelve a la anterior. Los ajustes que una actualización deba hacer en el cerebro llevan respaldo. [Cómo funcionan las actualizaciones](manual/es/actualizaciones.md).
 
-### Novedades de la v0.10.0
+### Novedades de la v0.11.0
 
-- Un hub nuevo: Inicio con la tarjeta de tu agente y las secciones Agentes, Motores, Skills, Calendario, Ajustes y Ayuda. Le escribes a tu agente ahí mismo, y es la misma conversación que ves en el navegador.
-- Pestañas: varias conversaciones por agente, las mismas en el hub y en la página.
-- Agregar agente en una tarjeta, y archivar o quitar agentes sin borrar su carpeta.
-- Permisos por agente en tres niveles. Lo de fábrica pasa a «Automático», el modo automático oficial de cada motor; lo cambias en Configuración → Permisos.
-- Conexiones ya verifica, arregla y deshace, en el hub y en la página.
-- La página recuerda dónde estabas, y una guía de cinco pasos sale una sola vez.
-- Windows: el mouse funciona en el hub y ya no asoman ventanas negras.
-- Antigravity con una cuenta personal de Google: aviso en Motores y, en la página, solo mirar.
-- Conversaciones sale del hub y de la página mientras se rediseña; Decisores sigue en pausa.
-- Trae también lo de la 0.9.1 y la 0.9.2, que no salieron por separado: Workspace en el navegador, la revisión de skills a la vista y las skills con las que tus agentes configuran y reparan Workspace.
+- **Si ya usabas Workspace:** el chat del hub queda en pausa. «Abrir» te lleva a las sesiones de tu agente en su programa oficial (Claude Code, Codex…), con el motor que elegiste; lo que platicaste sigue guardado.
+- **La página del navegador se quitó:** Workspace se usa en la terminal y en el Compañero.
+- **Workspace Compañero se abre desde el hub, en la Mac y ahora en Windows:** fichas claras que contestas con un clic, encargos que solo salen con tu clic, ventana grande, minichat y pizarra.
+- **En la Mac, para hablarle mantienes ⌥ ⌘** (ya no ⌥ Espacio) y lo que dices se manda. En Windows la voz todavía no está.
+- Encargos y permisos más seguros, y en el Compañero cada mensaje sale una vez.
 
 ### Historial resumido
 
@@ -134,6 +137,7 @@ Lo que fuimos añadiendo y corrigiendo, de lo más reciente al inicio del proyec
 
 | Versión | Lo que se añadió o cambió | Lo que se corrigió |
 |---|---|---|
+| 0.11.0 | El hub abre las sesiones de cada agente en su programa oficial (el chat del hub en pausa, la página del navegador fuera); Workspace Compañero desde el hub, también en Windows; hablar con ⌥ ⌘ | Mensajes repetidos en el Compañero; encargos y permisos más seguros |
 | 0.10.0 | Hub nuevo, pestañas, Agregar agente en una tarjeta, archivar agentes, permisos en tres niveles y Workspace en el navegador | El mouse y las ventanas en Windows; Conexiones dice la verdad y arregla |
 | 0.9.1 | Revisiones de skills pendientes visibles y lectura comprobada de avisos en Conversaciones | Reparación del hook tras reinstalar; menos CPU y avisos de Windows corregidos |
 | 0.9.0 | Conversaciones y llavero del sistema | Menos avisos y mejor soporte de ventanas chicas |
@@ -183,7 +187,7 @@ Workspace organizes the work. Your engine's model generates the responses. Its p
 
 Imagine having one assistant for research and another for your projects. Each needs its own instructions, knowledge and pending work. You also want to change AI tools without defining those assistants all over again.
 
-Workspace brings those pieces together in a terminal menu. Create your agents, open their conversations and choose which engine runs them. The terminal is the text window where you enter commands and talk to your agents.
+Workspace brings those pieces together in a terminal menu, the hub. Create your agents, choose which engine runs them and open their sessions in that engine's official program. The terminal is the text window where you enter commands and talk to your agents.
 
 ![Mapa 2: agents and brains](assets/readme/agentes-en.svg)
 
@@ -212,15 +216,21 @@ This shares saved memory. The full chat history and available tools depend on ea
 
 | Section | Why you open it |
 |---|---|
-| Home | See your agent, choose its engine, chat with it and open its sessions |
+| Home | See your agent, choose its engine, open its sessions and show or hide your Companion |
 | Agents | Add, archive or remove an agent, and change its face, its tone and who uses it |
 | Engines | Check which ones are installed and signed in, and open their account |
-| Skills | See your agent's procedures and start them in its conversation |
+| Skills | See your agent's procedures and start them in a new session |
 | Calendar | See your events and tasks |
 | Settings | Appearance, permissions, users, usage, updates and connections |
 | Help | Keys, commands, the manual and what's new |
 
-"? Guide" shows you in five steps where everything is. To get started, create an agent and open a tab.
+"? Guide" shows you in five steps where everything is. To get started, create an agent and open a tab. For now the hub and the Companion show their screens in Spanish.
+
+### Your desktop Companion
+
+Workspace Companion is a small app that lives in a corner of your screen, on Mac and Windows. You write to your agents without leaving what you're doing. It lets you know with cards you answer in one click, and when you ask for a deliverable it proposes it and only hands it off with your click. It keeps its own conversations, separate from the terminal's. For now it doesn't look at or point at your screen.
+
+Open it from the hub, at the top of Home («Compañero»). On a Mac you call it with ⌥ Space and talk to it by holding ⌥ ⌘; on Windows you call it with Ctrl+Alt+Space, and voice isn't there yet. What it brings on each system: [Your Companion](manual/en/hub.md#your-companion).
 
 ### Your files, permissions and costs
 
@@ -238,6 +248,8 @@ Workspace is distributed under the MIT license. Engines and models may require s
 ### Install and get started
 
 You need Python 3.9+, Git and at least one engine installed with your account configured. Workspace's core needs no Python packages installed through pip.
+
+The Companion is optional. On a Mac it needs macOS 14 or newer and Apple's command line tools (`xcode-select --install`; no Xcode needed): the first time it is built on your Mac and takes a couple of minutes. On Windows it uses Microsoft's WebView2, which comes with Windows 11 (on Windows 10 it arrives with Edge). There is no Companion on Linux yet.
 
 <details>
 <summary>macOS or Linux</summary>
@@ -265,18 +277,13 @@ Then enter `workspace`, create or load an agent and open a tab. If something fai
 
 Updates are automatic by default. Choose notify-only or turn them off in Updates. `workspace update` updates on demand and `workspace update --rollback` returns to the previous version. Changes an update needs to make inside a brain are backed up first. [How updates work](manual/en/updates.md).
 
-### What's new in v0.10.0
+### What's new in v0.11.0
 
-- A new hub: Home with your agent's card and the sections Agents, Engines, Skills, Calendar, Settings and Help. You write to your agent right there, and it is the same conversation you see in the browser. For now the new hub and the page are in Spanish only.
-- Tabs: several conversations per agent, the same in the hub and on the page.
-- Add an agent in one card, and archive or remove agents without deleting their folder.
-- Per-agent permissions in three levels. The default becomes "Automatic", each engine's official automatic mode; change it in Settings → Permissions.
-- Connections now verifies, fixes and undoes, in the hub and on the page.
-- The page remembers where you were, and a five-step guide shows once.
-- Windows: the mouse works in the hub and no more black windows pop up.
-- Antigravity with a personal Google account: a warning in Engines and, on the page, watch only.
-- Conversations leaves the hub and the page while it is redesigned; Deciders is still paused.
-- It also brings 0.9.1 and 0.9.2, which never shipped on their own: Workspace in your browser, skill review you can watch and the skills your agents use to set up and repair Workspace.
+- **If you already used Workspace:** the hub chat is on pause. «Open» takes you to your agent's sessions in its official program (Claude Code, Codex…), with the engine you picked; what you talked about is still saved.
+- **The browser page is gone:** you use Workspace in the terminal and in the Companion.
+- **Workspace Companion opens from the hub, on Mac and now on Windows:** clear cards you answer in one click, tasks that only start with your click, a big window, a mini chat and a whiteboard.
+- **On a Mac, to talk to it you hold ⌥ ⌘** (no longer ⌥ Space) and what you say gets sent. On Windows, voice isn't there yet.
+- Safer tasks and permissions, and in the Companion each message shows up once.
 
 ### Release history at a glance
 
@@ -284,6 +291,7 @@ What we added and fixed, from recent releases back to the start. These describe 
 
 | Version | Added or changed | Fixed |
 |---|---|---|
+| 0.11.0 | The hub opens each agent's sessions in its official program (hub chat on pause, browser page gone); Workspace Companion from the hub, now on Windows too; talk with ⌥ ⌘ | Repeated messages in the Companion; safer tasks and permissions |
 | 0.10.0 | New hub, tabs, add an agent in one card, archive agents, three permission levels and Workspace in your browser | Mouse and windows on Windows; Connections tells the truth and fixes |
 | 0.9.1 | Visible pending skill reviews and verified notices in Conversations | Hook repair after reinstall; lower CPU and fixed Windows notices |
 | 0.9.0 | Conversations and system keychain | Fewer notices and better small-window support |

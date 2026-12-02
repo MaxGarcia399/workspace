@@ -18,7 +18,9 @@ Agent = identity + brain + engine
 
 - **Sets up and opens your official engines**, with your account. The engine is still what
   talks to the model.
-- The **hub**, to pick an agent and talk to it with one key.
+- The **hub**, to pick an agent and open it with one key in its engine's official program.
+- **Workspace Compañero** (Companion), a desktop app (Mac and Windows) to ask your agents for
+  things without leaving what you're doing ([Your Companion](hub.md#your-companion)).
 - Hands each agent its memory when it starts, so it doesn't start from zero every time.
 - Lets you **switch engines** without rebuilding the agent.
 - **Checks and repairs itself** (`workspace doctor`) and **updates itself**.
